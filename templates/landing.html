@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="BriefReady turns messy WhatsApp, Slack, and email client messages into source-grounded, editable project briefs without inventing anything."
+    />
+    <title>BriefReady — Source-grounded project briefs</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('favicon') }}" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/landing.css') }}" />
+  </head>
+  <body>
+    <!-- Stroke-draw preloader (runs once per browser session via sessionStorage) -->
+    <div class="preloader" id="preloader" aria-hidden="true">
+      <div class="preloader-inner">
+        <svg class="preloader-svg" viewBox="0 0 640 120" role="presentation">
+          <text
+            x="50%"
+            y="84"
+            text-anchor="middle"
+            class="preloader-wordmark"
+            id="preloader-wordmark"
+          >BriefReady</text>
+        </svg>
+        <div class="preloader-progress">
+          <span class="preloader-line">
+            <span class="preloader-bar" id="preloader-bar"></span>
+          </span>
+          <span class="preloader-count tabular" id="preloader-count">0</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="landing-shell">
+      <header class="landing-header">
+        <a class="landing-brand" href="/">
+          <img
+            src="{{ url_for('static', filename='img/briefready-logo.png') }}"
+            alt="BriefReady logo"
+            class="landing-logo-img"
+            width="34"
+            height="34"
+          />
+          <span class="landing-brand-name">BriefReady</span>
+        </a>
+
+        <nav class="landing-nav" aria-label="Landing navigation">
+          <a href="/app" class="landing-nav-link">Open app</a>
+          <a href="/signup" class="landing-nav-cta">Sign up</a>
+        </nav>
+      </header>
+
+      <main class="landing-hero">
+        <section class="hero-copy" aria-labelledby="hero-title">
+          <div class="hero-lockup">
+            <img
+              src="{{ url_for('static', filename='img/briefready-logo.png') }}"
+              alt=""
+              class="hero-logo-badge"
+              width="52"
+              height="52"
+              aria-hidden="true"
+            />
+            <span class="hero-brand-tag">BriefReady</span>
+          </div>
+
+          <h1 class="hero-title" id="hero-title">
+            Turn messy client messages into briefs that never guess.
+          </h1>
+
+          <p class="hero-sub">
+            Paste a WhatsApp note, Slack thread, or email. Every confirmed requirement ties back to an exact quote, vague words get flagged automatically, and missing scope stays marked <em>To be confirmed</em>.
+          </p>
+
+          <div class="hero-actions">
+            <a href="/app" class="btn-landing-primary">
+              <span>Start Now</span>
+              <span aria-hidden="true">&rarr;</span>
+            </a>
+            <a href="/signup" class="btn-landing-secondary">
+              Create an account for free
+            </a>
+          </div>
+
+          <p class="hero-footnote">
+            Works immediately in Guest Mode — no sign-in required.
+          </p>
+        </section>
+
+        <section class="hero-preview" aria-label="Example source-grounded brief preview">
+          <div class="specimen-card">
+            <div class="specimen-head">
+              <span class="specimen-channel">Client message</span>
+              <span class="specimen-score tabular">30 · Not Ready</span>
+            </div>
+
+            <p class="specimen-quote">
+              “Build a <mark class="spec-mark spec-mark--unclear">modern</mark> website
+              <mark class="spec-mark spec-mark--unclear">quickly</mark> for my bakery with a
+              <mark class="spec-mark spec-mark--confirmed">contact form</mark> and simple admin.”
+            </p>
+
+            <svg class="specimen-thread" viewBox="0 0 380 34" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M 86 2 C 86 22, 190 12, 190 32" fill="none" stroke="#94c85b" stroke-width="1.75" stroke-linecap="round" />
+              <circle cx="86" cy="3" r="3" fill="#0f2a31" />
+              <circle cx="190" cy="31" r="3" fill="#94c85b" />
+            </svg>
+
+            <ul class="specimen-findings">
+              <li class="specimen-row">
+                <span class="specimen-row-label">Visual style</span>
+                <span class="specimen-row-quote">“modern”</span>
+                <span class="spec-pill spec-pill--unclear">Unclear</span>
+              </li>
+              <li class="specimen-row">
+                <span class="specimen-row-label">Contact form</span>
+                <span class="specimen-row-quote">“contact form”</span>
+                <span class="spec-pill spec-pill--confirmed">Confirmed</span>
+              </li>
+              <li class="specimen-row">
+                <span class="specimen-row-label">Budget</span>
+                <span class="specimen-row-quote">To be confirmed</span>
+                <span class="spec-pill spec-pill--missing">Missing</span>
+              </li>
+            </ul>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/landing.js') }}" defer></script>
+  </body>
+</html>

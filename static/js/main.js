@@ -36,21 +36,109 @@ import {
   closeDrawers,
   isAnyDrawerOpen,
 } from "./export.js";
+import {
+  hydrateGuestSessionHistory,
+  refreshHistory,
+  recordProjectInHistory,
+  setSidebarOpen,
+  renderSidebar,
+  hasShownGuestReminder,
+  markGuestReminderShown,
+} from "./sidebar.js";
+import {
+  hasCompletedTour,
+  startTour,
+  endTour,
+  isTourActive,
+} from "./tour.js";
 
 let lastFocusedBeforeModal = null;
 let authMode = "login"; // "login" | "register"
+
+function readInitialAuthMode() {
+  const meta = document.querySelector('meta[name="initial-auth-mode"]');
+  const val = meta ? (meta.getAttribute("content") || "").trim().toLowerCase() : "";
+  return val === "register" || val === "login" ? val : "";
+}
+
+function getSidebarCallbacks() {
+  return {
+    onNewBrief: () => startNewBrief(),
+    onSelectProject: (draft) => hydrateDraft(draft),
+    onRequestAuth: (mode = "login") => openAuthModal(mode),
+    onStartTour: () =>
+      startTour(() => {
+        setView("paste");
+        if (window.innerWidth >= 1200) {
+          setSidebarOpen(true);
+        }
+      }),
+  };
+}
+
+function refreshSidebarUI() {
+  renderSidebar(getSidebarCallbacks());
+}
+
+function startNewBrief() {
+  if (Object.keys(state.editedBrief).length > 0) {
+    const ok = window.confirm("Start a new brief and clear your current manual edits?");
+    if (!ok) return;
+  }
+  state.sourceText = "";
+  state.replyText = "";
+  state.replyOpen = false;
+  state.animateScoreFrom = null;
+  state.analysis = null;
+  state.overrides = {};
+  state.editedBrief = {};
+  state.checklist = [];
+  state.questions = [];
+  state.questionEdits = {};
+  state.currentProjectId = null;
+  state.activeItemId = null;
+  state.lockedItemId = null;
+  state.scoreBreakdownOpen = false;
+  const input = document.getElementById("source-input");
+  if (input) {
+    input.value = "";
+    updateCharCount();
+  }
+  showPasteError("");
+  setView("paste");
+  refreshSidebarUI();
+  if (input) input.focus();
+}
+
+function openGuestReminderModal() {
+  const modal = document.getElementById("guest-reminder-modal");
+  if (!modal) return;
+  markGuestReminderShown();
+  lastFocusedBeforeModal = document.activeElement;
+  modal.classList.remove("hidden");
+  const laterBtn = document.getElementById("guest-reminder-later");
+  if (laterBtn) laterBtn.focus();
+}
+
+function closeGuestReminderModal() {
+  const modal = document.getElementById("guest-reminder-modal");
+  if (!modal || modal.classList.contains("hidden")) return;
+  modal.classList.add("hidden");
+  if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === "function") {
+    lastFocusedBeforeModal.focus();
+  }
+  lastFocusedBeforeModal = null;
+}
 
 function setView(view) {
   state.view = view;
   const pasteView = document.getElementById("paste-view");
   const wsView = document.getElementById("workspace-view");
   const editSourceBtn = document.getElementById("btn-edit-source");
-  const exportWrap = document.getElementById("export-wrap");
 
   pasteView.classList.toggle("hidden", view !== "paste");
   wsView.classList.toggle("hidden", view !== "workspace");
   editSourceBtn.classList.toggle("hidden", view !== "workspace");
-  if (exportWrap) exportWrap.classList.toggle("hidden", view !== "workspace");
   closeExportMenu();
 
   if (view === "workspace") {
@@ -333,8 +421,11 @@ function toggleAccountMenu() {
           if (res.csrf_token) state.csrfToken = res.csrf_token;
           state.user = null;
           state.cloudDrafts = [];
+          state.currentProjectId = null;
           state.customVagueWords = loadCustomVagueWords();
+          hydrateGuestSessionHistory();
           updateAuthUI();
+          refreshSidebarUI();
           showToast("Signed out");
         } catch (err) {
           showToast(err.message || "Could not sign out");
@@ -524,6 +615,7 @@ function hydrateDraft(draft) {
   state.replyOpen = false;
   state.animateScoreFrom = null;
   state.analysis = draft.analysis || null;
+  state.currentProjectId = draft.id || null;
   state.overrides = draft.overrides ? { ...draft.overrides } : {};
   state.editedBrief = draft.editedBrief ? { ...draft.editedBrief } : {};
   state.checklist = Array.isArray(draft.checklist) ? draft.checklist.map((c) => ({ ...c })) : [];
@@ -540,7 +632,8 @@ function hydrateDraft(draft) {
   if (input) input.value = state.sourceText;
   updateCharCount();
   setView("workspace");
-  showToast(`Loaded draft: ${draft.title}`);
+  refreshSidebarUI();
+  showToast(`Loaded: ${draft.title}`);
 }
 
 async function runAnalysis(
@@ -601,6 +694,10 @@ async function runAnalysis(
       state.mobileTab = "review";
     }
 
+    // Record analyzed brief in sidebar history (SQLite when signed in, sessionStorage for guests)
+    await recordProjectInHistory({ isUpdate: Boolean(preserveEdits && state.currentProjectId) });
+    refreshSidebarUI();
+
     setView("workspace");
     if (!preserveEdits) window.scrollTo({ top: 0, behavior: "instant" });
     const stats = data.verification_stats;
@@ -608,6 +705,11 @@ async function runAnalysis(
       showToast(`Score updated: ${stats.previous_score} → ${stats.readiness_score} (${stats.readiness_label})`);
     } else {
       showToast(`Analyzed — score ${stats.readiness_score} (${stats.readiness_label})`);
+    }
+
+    // One-time guest reminder modal after first Analyze click in this session
+    if (!state.user && !hasShownGuestReminder() && !isTourActive()) {
+      window.setTimeout(openGuestReminderModal, 320);
     }
   } catch (err) {
     showPasteError(err.message || "Could not analyze message. Please try again.");
@@ -620,7 +722,26 @@ async function runAnalysis(
 async function init() {
   loadInitialTheme();
   state.customVagueWords = loadCustomVagueWords();
+  hydrateGuestSessionHistory();
+  setSidebarOpen(window.innerWidth >= 1200);
   bindThreadListeners();
+  refreshSidebarUI();
+
+  // Sidebar toggle & overlay backdrop
+  document.getElementById("btn-sidebar-toggle").addEventListener("click", () => {
+    setSidebarOpen(!state.sidebarOpen);
+    scheduleThreadDraw();
+  });
+  document.getElementById("sidebar-backdrop").addEventListener("click", () => {
+    setSidebarOpen(false);
+  });
+
+  // One-time guest reminder modal controls
+  document.getElementById("guest-reminder-close").addEventListener("click", closeGuestReminderModal);
+  document.getElementById("guest-reminder-later").addEventListener("click", closeGuestReminderModal);
+  document.getElementById("guest-reminder-modal").addEventListener("click", (ev) => {
+    if (ev.target.id === "guest-reminder-modal") closeGuestReminderModal();
+  });
 
   // Wire global events
   document.getElementById("btn-theme").addEventListener("click", toggleTheme);
@@ -704,10 +825,15 @@ async function init() {
       if (res.csrf_token) state.csrfToken = res.csrf_token;
       state.user = res.user;
       updateAuthUI();
+      refreshSidebarUI();
       closeAuthModal();
       document.getElementById("auth-form").reset();
       await Promise.all([syncDictionaryFromServer(), refreshCloudDrafts()]);
+      refreshSidebarUI();
       showToast(authMode === "register" ? `Account created — welcome, ${res.user.name}` : `Signed in as ${res.user.name}`);
+      if (window.location.pathname === "/signup") {
+        window.history.replaceState({}, "", "/app");
+      }
     } catch (err) {
       showAuthError(err.message || "Authentication failed.");
     } finally {
@@ -719,6 +845,10 @@ async function init() {
   document.getElementById("btn-export").addEventListener("click", (ev) => {
     ev.stopPropagation();
     closeAccountMenu();
+    if (!state.analysis) {
+      showToast("Analyze a message first to export or save");
+      return;
+    }
     toggleExportMenu();
   });
   document.addEventListener("click", (ev) => {
@@ -767,6 +897,11 @@ async function init() {
         closeAccountMenu();
         return;
       }
+      const guestReminder = document.getElementById("guest-reminder-modal");
+      if (guestReminder && !guestReminder.classList.contains("hidden")) {
+        closeGuestReminderModal();
+        return;
+      }
       const authModal = document.getElementById("auth-modal");
       if (authModal && !authModal.classList.contains("hidden")) {
         closeAuthModal();
@@ -812,6 +947,8 @@ async function init() {
       scheduleThreadDraw();
     } else if (topic === "theme") {
       scheduleThreadDraw();
+    } else if (topic === "history") {
+      refreshSidebarUI();
     }
   });
 
@@ -833,15 +970,31 @@ async function init() {
     updateAuthUI();
     updateCharCount();
     if (state.user) {
-      await Promise.all([syncDictionaryFromServer(), refreshCloudDrafts()]);
+      await Promise.all([syncDictionaryFromServer(), refreshHistory()]);
     }
+    refreshSidebarUI();
+
     const params = new URLSearchParams(window.location.search);
     if (params.get("auth") === "signed_in" && state.user) {
       showToast(`Signed in as ${state.user.name}`);
-      window.history.replaceState({}, "", "/");
+      window.history.replaceState({}, "", "/app");
     } else if (params.get("auth_error")) {
       showToast("Google sign-in could not be completed.");
-      window.history.replaceState({}, "", "/");
+      window.history.replaceState({}, "", "/app");
+    }
+
+    const initialAuthMode = readInitialAuthMode();
+    if (initialAuthMode && !state.user) {
+      openAuthModal(initialAuthMode);
+    } else if (!hasCompletedTour()) {
+      window.setTimeout(() => {
+        if (state.view === "paste" && !isAnyDrawerOpen()) {
+          startTour(() => {
+            setView("paste");
+            if (window.innerWidth >= 1200) setSidebarOpen(true);
+          });
+        }
+      }, 360);
     }
   } catch (err) {
     showPasteError("Could not reach the BriefReady server. Refresh the page and try again.");

@@ -6,6 +6,7 @@
 import {
   state,
   BRIEF_FIELD_ORDER,
+  notify,
   apiGet,
   apiPost,
   apiPut,
@@ -206,6 +207,8 @@ export async function saveDraft() {
     try {
       const res = await apiPost("/api/drafts", payload);
       state.cloudDrafts = [res.draft, ...state.cloudDrafts.filter((d) => d.id !== res.draft.id)];
+      state.currentProjectId = res.draft.id;
+      notify("history");
       showToast("Draft saved to your account");
       return true;
     } catch (err) {
@@ -259,6 +262,8 @@ export async function deleteCloudDraft(id) {
   try {
     await apiDelete(`/api/drafts/${encodeURIComponent(id)}`);
     state.cloudDrafts = state.cloudDrafts.filter((d) => d.id !== id);
+    if (state.currentProjectId === id) state.currentProjectId = null;
+    notify("history");
     showToast("Cloud draft deleted");
     return true;
   } catch (err) {

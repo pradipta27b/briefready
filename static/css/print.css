@@ -24,6 +24,11 @@
 
   /* Hide interactive chrome, threads, drawers, modals, toasts, and source editing UI */
   .topbar,
+  .project-sidebar,
+  .sidebar-backdrop,
+  .tour-overlay,
+  .tour-spotlight,
+  .tour-card,
   .paste-view,
   .thread-layer,
   .mobile-bar,
@@ -54,6 +59,10 @@
   }
 
   /* Force workspace into clean single-column document flow */
+  .app-shell {
+    display: block !important;
+  }
+
   .workspace {
     display: block !important;
     min-height: auto !important;

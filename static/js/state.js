@@ -75,6 +75,9 @@ export const state = {
   customVagueWords: [], // user-defined vague terms
   user: null, // null in Guest Mode; { id, email, name, auth_provider } when signed in
   cloudDrafts: [], // drafts fetched from /api/drafts for signed-in user
+  sessionHistory: [], // guest current-tab history stored in sessionStorage
+  currentProjectId: null, // currently open project/draft id in sidebar
+  sidebarOpen: true, // desktop default expanded on >= 1200px
   loading: false,
   theme: "light",
 };
@@ -255,6 +258,14 @@ const LUCIDE_PATHS = {
   cloud: [
     ["path", { d: "M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" }],
   ],
+  panelLeft: [
+    ["rect", { width: 18, height: 18, x: 3, y: 3, rx: 2 }],
+    ["path", { d: "M9 3v18" }],
+  ],
+  compass: [
+    ["circle", { cx: 12, cy: 12, r: 10 }],
+    ["polygon", { points: "16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" }],
+  ],
 };
 
 export function icon(name, size = 14) {
@@ -367,6 +378,26 @@ export async function apiDelete(path) {
       Accept: "application/json",
       "X-CSRF-Token": state.csrfToken,
     },
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    const err = new Error(data.error || `Request failed (${resp.status})`);
+    err.status = resp.status;
+    throw err;
+  }
+  return data;
+}
+
+export async function apiPatch(path, body) {
+  const resp = await fetch(path, {
+    method: "PATCH",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "X-CSRF-Token": state.csrfToken,
+    },
+    body: JSON.stringify(body),
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {

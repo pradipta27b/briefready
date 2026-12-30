@@ -269,6 +269,37 @@ def delete_draft_for_user(user_id: str, draft_id: str) -> bool:
         return cur.rowcount > 0
 
 
+def rename_draft_for_user(user_id: str, draft_id: str, new_title: str) -> dict[str, Any] | None:
+    clean_title = " ".join((new_title or "").strip().split())[:120]
+    if not clean_title:
+        return None
+    now = _utc_now_iso()
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            UPDATE drafts
+            SET title = ?, updated_at = ?
+            WHERE id = ? AND user_id = ?
+            """,
+            (clean_title, now, draft_id, user_id),
+        )
+        if cur.rowcount == 0:
+            return None
+        row = conn.execute(
+            "SELECT id, title, score, readiness_label, updated_at FROM drafts WHERE id = ? AND user_id = ?",
+            (draft_id, user_id),
+        ).fetchone()
+    if row is None:
+        return None
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "score": row["score"],
+        "readinessLabel": row["readiness_label"],
+        "savedAt": row["updated_at"],
+    }
+
+
 # ---------------------------------------------------------------------------
 # Dictionaries (always strictly scoped to user_id)
 # ---------------------------------------------------------------------------

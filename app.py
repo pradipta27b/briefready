@@ -173,9 +173,10 @@ def create_app() -> Flask:
     def favicon():
         svg = (
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
-            'stroke="#2447D8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
-            '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>'
-            '<path d="M9 8h6"/><path d="M9 12h4"/></svg>'
+            'stroke="#94c85b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+            '<rect width="24" height="24" rx="5" fill="#0f2a31" stroke="none"/>'
+            '<path d="M7 18V7a2 2 0 0 1 2-2h8v13H9a2 2 0 0 0-2 2z" stroke="#f4f1ea"/>'
+            '<path d="m10 11 2 2 4-4" stroke="#94c85b"/></svg>'
         )
         resp = make_response(svg)
         resp.headers["Content-Type"] = "image/svg+xml"
@@ -183,13 +184,32 @@ def create_app() -> Flask:
         return resp
 
     @app.get("/")
-    def index():
+    def landing():
+        return make_response(render_template("landing.html"))
+
+    @app.get("/app")
+    def workspace():
         csrf_token = ensure_csrf_token()
         return make_response(
             render_template(
                 "index.html",
                 csrf_token=csrf_token,
                 max_length=analyzer.MAX_TEXT_LENGTH,
+                initial_auth_mode="",
+            )
+        )
+
+    @app.get("/signup")
+    def signup():
+        if get_current_user() is not None:
+            return redirect(url_for("workspace"))
+        csrf_token = ensure_csrf_token()
+        return make_response(
+            render_template(
+                "index.html",
+                csrf_token=csrf_token,
+                max_length=analyzer.MAX_TEXT_LENGTH,
+                initial_auth_mode="register",
             )
         )
 
@@ -322,7 +342,7 @@ def create_app() -> Flask:
     @app.get("/auth/google/callback")
     def auth_google_callback():
         if not google_enabled or google_client is None:
-            return redirect("/?auth_error=google_disabled")
+            return redirect("/app?auth_error=google_disabled")
         try:
             token = google_client.authorize_access_token()
             userinfo = token.get("userinfo") or google_client.userinfo()
@@ -330,14 +350,14 @@ def create_app() -> Flask:
             email = str(userinfo.get("email") or "").strip().lower()
             name = str(userinfo.get("name") or email.split("@")[0]).strip()
             if not sub or not email or not userinfo.get("email_verified", True):
-                return redirect("/?auth_error=google_unverified")
+                return redirect("/app?auth_error=google_unverified")
             user = db.upsert_google_user(sub, email, name)
             session.clear()
             session["user_id"] = user["id"]
             rotate_csrf_token()
-            return redirect("/?auth=signed_in")
+            return redirect("/app?auth=signed_in")
         except Exception:
-            return redirect("/?auth_error=google_failed")
+            return redirect("/app?auth_error=google_failed")
 
     @app.post("/auth/register")
     @require_csrf
@@ -457,6 +477,23 @@ def create_app() -> Flask:
         if not deleted:
             return jsonify({"error": "Draft not found."}), 404
         return jsonify({"ok": True})
+
+    @app.patch("/api/drafts/<draft_id>/rename")
+    @require_csrf
+    @require_auth
+    def api_rename_draft(user: dict[str, Any], draft_id: str):
+        data: Any = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Request body must be a JSON object."}), 400
+        raw_title = data.get("title")
+        if not isinstance(raw_title, str) or not raw_title.strip():
+            return jsonify({"error": "Enter a project name."}), 400
+        if len(raw_title.strip()) > 120:
+            return jsonify({"error": "Project name must be 120 characters or fewer."}), 400
+        updated = db.rename_draft_for_user(user["id"], draft_id, raw_title)
+        if updated is None:
+            return jsonify({"error": "Draft not found."}), 404
+        return jsonify({"draft": updated})
 
     @app.get("/api/dictionary")
     @require_auth
