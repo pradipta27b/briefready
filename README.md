@@ -2,7 +2,20 @@
 
 Turn a messy client message (WhatsApp, Slack, or email) into a **source-grounded, editable project brief** without inventing anything. Built solo for the **Byte Me! — HackTheFuture Hackathon**.
 
-![BriefReady workspace showing the client message, client reply, source-grounded review items, and curved SVG thread tracing a quote to its finding](docs/screenshot-workspace.png)
+- **Live Demo:** [https://briefready-8fxj.onrender.com](https://briefready-8fxj.onrender.com)  
+  *Hosted on Render free tier — if idle, first load may take ~30–50 seconds to wake up.*
+- **Walkthrough Video:** [Watch the walkthrough on Google Drive](https://drive.google.com/file/d/1h7BMnaBEKmDwGV0DvvqqxA7YY6GnEBmg/view?usp=sharing)
+
+## Screenshots
+
+### Landing Page
+![BriefReady landing page with warm paper background, animated diagonal doodle grid, frosted full-width header, and specimen card](docs/screenshots/landing.png)
+
+### Workspace — Light Mode
+![BriefReady workspace in light mode showing the collapsible project history sidebar, warm doodle grid, Bakery WhatsApp analysis, and curved SVG thread connecting "modern" to Visual style](docs/screenshots/app-light.png)
+
+### Workspace — Dark Mode
+![BriefReady workspace in dark mode showing the same analyzed brief and subtle warm-cream diagonal doodle grid contrast](docs/screenshots/app-dark.png)
 
 ## The Problem
 
