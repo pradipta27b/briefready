@@ -1,0 +1,109 @@
+/* BriefReady Design Tokens — Editorial Marked-Up Copy */
+
+:root {
+  color-scheme: light;
+  /* Core palette (Light) */
+  --desk: #EEF0F4;
+  --sheet: #FFFFFF;
+  --sheet-subtle: #F6F7FA;
+  --ink: #17213A;
+  --ink-muted: #4A556E;
+  --ink-faint: #5E6A85;
+  --rule: #D3D9E5;
+  --rule-strong: #B6C0D4;
+  --accent: #2447D8;
+  --accent-hover: #1C39B2;
+  --accent-tint: rgba(36, 71, 216, 0.08);
+  --accent-ink: #FFFFFF;
+
+  /* Status palette (Light — AA contrast checked) */
+  --confirmed: #12784A;
+  --confirmed-tint: rgba(18, 120, 74, 0.11);
+  --confirmed-tint-strong: rgba(18, 120, 74, 0.22);
+  --unclear: #8F5700;
+  --unclear-tint: rgba(143, 87, 0, 0.11);
+  --unclear-tint-strong: rgba(143, 87, 0, 0.24);
+  --missing: #B3261E;
+  --missing-tint: rgba(179, 38, 30, 0.09);
+  --missing-tint-strong: rgba(179, 38, 30, 0.18);
+
+  /* Neutral marks & scrim */
+  --scrim: rgba(16, 19, 28, 0.42);
+  --focus-ring: #2447D8;
+  --sheet-elevation: 0 1px 2px rgba(23, 33, 58, 0.05), 0 0 0 1px var(--rule);
+
+  /* Typography */
+  --font-doc: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-ui: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  /* Type scale (strict spec: 13, 15, 17, 22, 28, 40px) */
+  --text-xs: 13px;
+  --text-sm: 15px;
+  --text-md: 17px;
+  --text-lg: 22px;
+  --text-xl: 28px;
+  --text-2xl: 40px;
+
+  /* Spacing grid (4px base) */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-16: 64px;
+
+  /* Radius by role */
+  --radius-control: 4px;
+  --radius-sheet: 10px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 120ms;
+  --dur-mid: 180ms;
+  --dur-slow: 240ms;
+
+  /* Layout */
+  --header-h: 56px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --desk: #10131C;
+  --sheet: #191E2B;
+  --sheet-subtle: #141925;
+  --ink: #E8EBF4;
+  --ink-muted: #B0B9CE;
+  --ink-faint: #8F99B2;
+  --rule: #2A3246;
+  --rule-strong: #3B4662;
+  --accent: #8EA2FF;
+  --accent-hover: #A6B6FF;
+  --accent-tint: rgba(142, 162, 255, 0.14);
+  --accent-ink: #10131C;
+
+  --confirmed: #5FD39B;
+  --confirmed-tint: rgba(95, 211, 155, 0.14);
+  --confirmed-tint-strong: rgba(95, 211, 155, 0.28);
+  --unclear: #F2BC57;
+  --unclear-tint: rgba(242, 188, 87, 0.14);
+  --unclear-tint-strong: rgba(242, 188, 87, 0.28);
+  --missing: #FF948C;
+  --missing-tint: rgba(255, 148, 140, 0.13);
+  --missing-tint-strong: rgba(255, 148, 140, 0.26);
+
+  --scrim: rgba(0, 0, 0, 0.62);
+  --focus-ring: #8EA2FF;
+  --sheet-elevation: 0 1px 2px rgba(0, 0, 0, 0.28), 0 0 0 1px var(--rule);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-mid: 0ms;
+    --dur-slow: 0ms;
+  }
+}

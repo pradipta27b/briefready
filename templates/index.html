@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="csrf-token" content="{{ csrf_token }}" />
+    <meta name="description" content="Turn messy client messages into source-grounded, editable project briefs without inventing anything." />
+    <title>BriefReady — Source-grounded project briefs</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('favicon') }}" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}" />
+  </head>
+  <body>
+    <header class="topbar" role="banner">
+      <button type="button" class="brand" id="btn-home" aria-label="BriefReady home">
+        <svg class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+          <path d="M9 8h6" />
+          <path d="M9 12h4" />
+        </svg>
+        <span>BriefReady</span>
+      </button>
+
+      <nav class="topbar-actions" aria-label="Primary actions">
+        <button type="button" class="nav-btn hidden" id="btn-edit-source" aria-label="Edit source">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+          </svg>
+          <span class="nav-label">Edit source</span>
+        </button>
+
+        <button type="button" class="nav-btn" id="btn-samples" aria-label="Samples">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
+            <polyline points="14 2 14 8 20 8" />
+            <line x1="16" x2="8" y1="13" y2="13" />
+            <line x1="16" x2="8" y1="17" y2="17" />
+          </svg>
+          <span class="nav-label">Samples</span>
+        </button>
+
+        <button type="button" class="nav-btn nav-btn--icon" id="btn-theme" aria-label="Switch to dark theme" title="Toggle theme">
+          <svg id="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+          <svg id="icon-sun" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2" /><path d="M12 20v2" />
+            <path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
+            <path d="M2 12h2" /><path d="M20 12h2" />
+            <path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
+          </svg>
+        </button>
+      </nav>
+    </header>
+
+    <main id="app-main">
+      <!-- First screen: paste sheet -->
+      <section class="paste-view" id="paste-view" aria-labelledby="paste-heading">
+        <h1 class="paste-heading" id="paste-heading">Paste what your client sent</h1>
+        <p class="paste-sub">
+          Turn a WhatsApp, Slack, or email message into a brief tied directly to the client’s exact words. Nothing is invented.
+        </p>
+
+        <form id="paste-form" novalidate>
+          <div class="paste-sheet">
+            <label for="source-input" class="sr-only">Client message</label>
+            <textarea
+              id="source-input"
+              class="paste-textarea"
+              placeholder="Paste a client message here — WhatsApp note, email thread, or Slack dump…"
+              aria-describedby="paste-privacy char-count"
+              spellcheck="true"
+            ></textarea>
+            <div class="paste-footer">
+              <div class="paste-meta">
+                <div class="paste-meta-row">
+                  <span id="char-count" class="char-count tabular">0 / {{ '{:,}'.format(max_length) }}</span>
+                  <span aria-hidden="true">·</span>
+                  <span id="mode-indicator"><span class="mode-dot"></span>Rule engine</span>
+                </div>
+                <span id="paste-privacy">Runs locally in rule mode — nothing is sent to an AI provider.</span>
+              </div>
+              <div class="paste-actions">
+                <button type="button" class="btn-secondary hidden" id="btn-clear-input">Clear</button>
+                <button type="submit" class="btn-primary" id="btn-analyze">
+                  <span id="btn-analyze-label">Analyze</span>
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 12h14" /><path d="m12 5 7 7-7 7" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div id="paste-error" class="inline-error hidden" role="alert"></div>
+
+          <div id="loading-strip" class="loading-strip hidden" aria-live="polite">
+            <span class="step-item" id="step-scan"><span class="step-dot"></span>Scanning terms</span>
+            <span class="step-item" id="step-extract"><span class="step-dot"></span>Extracting items</span>
+            <span class="step-item" id="step-guard"><span class="step-dot"></span>Checking quotes</span>
+          </div>
+        </form>
+
+        <section class="samples-section" aria-label="Sample client messages">
+          <p class="samples-label">Try a sample message</p>
+          <div class="samples-grid" id="samples-grid"></div>
+        </section>
+      </section>
+
+      <!-- Analysis workspace -->
+      <section class="workspace hidden" id="workspace-view" data-mobile-tab="review" aria-label="Analysis workspace">
+        <!-- SVG layer for curved margin-note connector threads (desktop only) -->
+        <svg class="thread-layer" id="thread-layer" aria-hidden="true"></svg>
+
+        <!-- Mobile sticky score + tab bar -->
+        <div class="mobile-bar" id="mobile-bar"></div>
+
+        <!-- Left pane: Client manuscript -->
+        <aside class="source-pane" id="source-pane" aria-label="Client message source"></aside>
+
+        <!-- Right pane: Score, tabs, Review & Brief -->
+        <section class="analysis-pane" id="analysis-pane" aria-label="Analysis results">
+          <div class="score-header" id="score-header"></div>
+          <div class="ws-tabs" id="ws-tabs" role="tablist" aria-label="Workspace views"></div>
+          <div id="panel-review" role="tabpanel" aria-labelledby="tab-review"></div>
+          <div id="panel-brief" class="hidden" role="tabpanel" aria-labelledby="tab-brief"></div>
+        </section>
+      </section>
+    </main>
+
+    <!-- Samples dialog -->
+    <div class="backdrop hidden" id="samples-modal" role="dialog" aria-modal="true" aria-labelledby="samples-modal-title">
+      <div class="dialog">
+        <div class="dialog-head">
+          <h2 class="dialog-title" id="samples-modal-title">Sample messages</h2>
+          <button type="button" class="nav-btn nav-btn--icon" id="samples-modal-close" aria-label="Close samples dialog">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+        <div class="dialog-sample-list" id="samples-modal-list"></div>
+      </div>
+    </div>
+
+    <!-- Mobile source bottom sheet -->
+    <div class="backdrop backdrop--sheet hidden" id="source-sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="source-sheet-title">
+      <div class="bottom-sheet" id="source-sheet"></div>
+    </div>
+
+    <!-- Toasts -->
+    <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+    <script type="module" src="{{ url_for('static', filename='js/main.js') }}"></script>
+  </body>
+</html>
