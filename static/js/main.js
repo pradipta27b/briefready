@@ -23,7 +23,17 @@ import {
   isSourceSheetOpen,
 } from "./source.js";
 import { renderScoreHeader, renderReviewPanel } from "./review.js";
-import { renderBriefPanel } from "./brief.js";
+import { renderBriefPanel, renderChecklistPanel } from "./brief.js";
+import { renderQuestionsPanel } from "./questions.js";
+import {
+  loadCustomVagueWords,
+  toggleExportMenu,
+  closeExportMenu,
+  openDraftsDrawer,
+  openDictionaryDrawer,
+  closeDrawers,
+  isAnyDrawerOpen,
+} from "./export.js";
 
 let lastFocusedBeforeModal = null;
 
@@ -32,10 +42,13 @@ function setView(view) {
   const pasteView = document.getElementById("paste-view");
   const wsView = document.getElementById("workspace-view");
   const editSourceBtn = document.getElementById("btn-edit-source");
+  const exportWrap = document.getElementById("export-wrap");
 
   pasteView.classList.toggle("hidden", view !== "paste");
   wsView.classList.toggle("hidden", view !== "workspace");
   editSourceBtn.classList.toggle("hidden", view !== "workspace");
+  if (exportWrap) exportWrap.classList.toggle("hidden", view !== "workspace");
+  closeExportMenu();
 
   if (view === "workspace") {
     renderWorkspace();
@@ -187,18 +200,24 @@ function renderTabs() {
   const mobileBar = document.getElementById("mobile-bar");
   const reviewPanel = document.getElementById("panel-review");
   const briefPanel = document.getElementById("panel-brief");
+  const checklistPanel = document.getElementById("panel-checklist");
+  const questionsPanel = document.getElementById("panel-questions");
   if (!ws || !desktopHost || !mobileBar || !state.analysis) return;
 
   ws.dataset.mobileTab = state.mobileTab;
   const activePanelTab = isDesktop() ? state.desktopTab : state.mobileTab;
   reviewPanel.classList.toggle("hidden", activePanelTab !== "review");
   briefPanel.classList.toggle("hidden", activePanelTab !== "brief");
+  if (checklistPanel) checklistPanel.classList.toggle("hidden", activePanelTab !== "checklist");
+  if (questionsPanel) questionsPanel.classList.toggle("hidden", activePanelTab !== "questions");
 
   // Desktop tabs
   desktopHost.textContent = "";
   const desktopDefs = [
     { key: "review", label: "Review", count: state.analysis.items.length },
     { key: "brief", label: "Brief", count: null },
+    { key: "checklist", label: "Checklist", count: state.checklist.length },
+    { key: "questions", label: "Ask", count: state.questions.length },
   ];
   for (const t of desktopDefs) {
     desktopHost.appendChild(
@@ -217,6 +236,8 @@ function renderTabs() {
           }
           renderTabs();
           if (t.key === "brief") renderBriefPanel();
+          if (t.key === "checklist") renderChecklistPanel();
+          if (t.key === "questions") renderQuestionsPanel();
           scheduleThreadDraw();
         },
       }, [
@@ -269,6 +290,8 @@ function renderTabs() {
     { key: "source", label: "Source" },
     { key: "review", label: "Review" },
     { key: "brief", label: "Brief" },
+    { key: "checklist", label: "Checklist" },
+    { key: "questions", label: "Ask" },
   ];
   for (const t of mobileDefs) {
     mTabs.appendChild(
@@ -279,11 +302,13 @@ function renderTabs() {
         "aria-selected": state.mobileTab === t.key ? "true" : "false",
         onClick: () => {
           state.mobileTab = t.key;
-          if (t.key === "review" || t.key === "brief") {
+          if (t.key !== "source") {
             state.desktopTab = t.key;
           }
           renderTabs();
           if (t.key === "brief") renderBriefPanel();
+          if (t.key === "checklist") renderChecklistPanel();
+          if (t.key === "questions") renderQuestionsPanel();
           if (t.key === "source") renderSourcePane();
         },
       }, [t.label])
@@ -298,10 +323,34 @@ function renderWorkspace() {
   renderTabs();
   renderReviewPanel();
   renderBriefPanel();
+  renderChecklistPanel();
+  renderQuestionsPanel();
   scheduleThreadDraw();
 }
 
-async function runAnalysis(rawText) {
+function hydrateDraft(draft) {
+  state.sourceText = draft.sourceText || "";
+  state.analysis = draft.analysis || null;
+  state.overrides = draft.overrides ? { ...draft.overrides } : {};
+  state.editedBrief = draft.editedBrief ? { ...draft.editedBrief } : {};
+  state.checklist = Array.isArray(draft.checklist) ? draft.checklist.map((c) => ({ ...c })) : [];
+  state.questions = Array.isArray(draft.questions) ? draft.questions.map((q) => ({ ...q })) : [];
+  state.questionTone = draft.questionTone === "formal" ? "formal" : "casual";
+  state.questionEdits = draft.questionEdits ? JSON.parse(JSON.stringify(draft.questionEdits)) : {};
+  state.filter = "all";
+  state.activeItemId = null;
+  state.lockedItemId = null;
+  state.scoreBreakdownOpen = false;
+  state.desktopTab = "review";
+  state.mobileTab = "review";
+  const input = document.getElementById("source-input");
+  if (input) input.value = state.sourceText;
+  updateCharCount();
+  setView("workspace");
+  showToast(`Loaded draft: ${draft.title}`);
+}
+
+async function runAnalysis(rawText, { preserveEdits = false } = {}) {
   showPasteError("");
   const max = state.config.max_text_length || 20000;
 
@@ -322,7 +371,10 @@ async function runAnalysis(rawText) {
 
   try {
     setLoadingStep("extract");
-    const data = await apiPost("/api/analyze", { text: rawText, custom_vague_words: [] });
+    const data = await apiPost("/api/analyze", {
+      text: rawText,
+      custom_vague_words: state.customVagueWords,
+    });
     setLoadingStep("guard");
 
     state.sourceText = rawText;
@@ -330,14 +382,19 @@ async function runAnalysis(rawText) {
     state.filter = "all";
     state.activeItemId = null;
     state.lockedItemId = null;
-    state.overrides = {};
-    state.editedBrief = {};
     state.scoreBreakdownOpen = false;
-    state.desktopTab = "review";
-    state.mobileTab = "review";
+    state.checklist = (data.checklist || []).map((c) => ({ ...c }));
+    state.questions = (data.questions || []).map((q) => ({ ...q }));
+    state.questionEdits = {};
+    if (!preserveEdits) {
+      state.overrides = {};
+      state.editedBrief = {};
+      state.desktopTab = "review";
+      state.mobileTab = "review";
+    }
 
     setView("workspace");
-    window.scrollTo({ top: 0, behavior: "instant" });
+    if (!preserveEdits) window.scrollTo({ top: 0, behavior: "instant" });
     showToast(`Analyzed — score ${data.verification_stats.readiness_score} (${data.verification_stats.readiness_label})`);
   } catch (err) {
     showPasteError(err.message || "Could not analyze message. Please try again.");
@@ -349,6 +406,7 @@ async function runAnalysis(rawText) {
 
 async function init() {
   loadInitialTheme();
+  state.customVagueWords = loadCustomVagueWords();
   bindThreadListeners();
 
   // Wire global events
@@ -370,6 +428,43 @@ async function init() {
   document.getElementById("samples-modal-close").addEventListener("click", closeSamplesModal);
   document.getElementById("samples-modal").addEventListener("click", (ev) => {
     if (ev.target.id === "samples-modal") closeSamplesModal();
+  });
+
+  // Dictionary & Drafts drawers
+  document.getElementById("btn-dictionary").addEventListener("click", () => {
+    closeExportMenu();
+    openDictionaryDrawer(async () => {
+      const hasEdits = Object.keys(state.editedBrief).length > 0;
+      const preserveEdits = hasEdits
+        ? !window.confirm("Overwrite your manual brief edits with the new analysis? Click Cancel to keep your edits.")
+        : false;
+      await runAnalysis(state.sourceText, { preserveEdits });
+    });
+  });
+  document.getElementById("dict-drawer-close").addEventListener("click", closeDrawers);
+  document.getElementById("dict-drawer-backdrop").addEventListener("click", (ev) => {
+    if (ev.target.id === "dict-drawer-backdrop") closeDrawers();
+  });
+
+  document.getElementById("btn-drafts").addEventListener("click", () => {
+    closeExportMenu();
+    openDraftsDrawer(hydrateDraft);
+  });
+  document.getElementById("drafts-drawer-close").addEventListener("click", closeDrawers);
+  document.getElementById("drafts-drawer-backdrop").addEventListener("click", (ev) => {
+    if (ev.target.id === "drafts-drawer-backdrop") closeDrawers();
+  });
+
+  // Export popover
+  document.getElementById("btn-export").addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    toggleExportMenu();
+  });
+  document.addEventListener("click", (ev) => {
+    const wrap = document.getElementById("export-wrap");
+    if (wrap && !wrap.contains(ev.target)) {
+      closeExportMenu();
+    }
   });
 
   document.getElementById("source-sheet-backdrop").addEventListener("click", (ev) => {
@@ -397,6 +492,15 @@ async function init() {
 
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") {
+      const exportMenu = document.getElementById("export-menu");
+      if (exportMenu && !exportMenu.classList.contains("hidden")) {
+        closeExportMenu();
+        return;
+      }
+      if (isAnyDrawerOpen()) {
+        closeDrawers();
+        return;
+      }
       if (isSourceSheetOpen()) {
         closeSourceSheet();
         return;

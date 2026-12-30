@@ -55,8 +55,8 @@ export const state = {
   },
   samples: [],
   view: "paste", // "paste" | "workspace"
-  desktopTab: "review", // "review" | "brief"
-  mobileTab: "review", // "source" | "review" | "brief"
+  desktopTab: "review", // "review" | "brief" | "checklist" | "questions"
+  mobileTab: "review", // "source" | "review" | "brief" | "checklist" | "questions"
   sourceText: "",
   analysis: null, // response from POST /api/analyze
   filter: "all", // "all" | "Confirmed" | "Unclear" | "Missing"
@@ -65,6 +65,11 @@ export const state = {
   scoreBreakdownOpen: false,
   overrides: {}, // { [itemId]: "Confirmed_by_you" | "Unclear" | "Missing" }
   editedBrief: {}, // { [field]: string }
+  checklist: [], // mutable copy of analysis.checklist with CRUD
+  questions: [], // mutable copy of analysis.questions with selection
+  questionTone: "casual", // "casual" | "formal"
+  questionEdits: {}, // { [qId]: { casual?: string, formal?: string } }
+  customVagueWords: [], // user-defined vague terms
   loading: false,
   theme: "light",
 };
@@ -197,6 +202,41 @@ const LUCIDE_PATHS = {
     ["circle", { cx: 12, cy: 12, r: 10 }],
     ["path", { d: "M12 16v-4" }],
     ["path", { d: "M12 8h.01" }],
+  ],
+  copy: [
+    ["rect", { width: 14, height: 14, x: 8, y: 8, rx: 2, ry: 2 }],
+    ["path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" }],
+  ],
+  download: [
+    ["path", { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" }],
+    ["polyline", { points: "7 10 12 15 17 10" }],
+    ["line", { x1: 12, x2: 12, y1: 15, y2: 3 }],
+  ],
+  printer: [
+    ["polyline", { points: "6 9 6 2 18 2 18 9" }],
+    ["path", { d: "M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" }],
+    ["rect", { width: 12, height: 8, x: 6, y: 14 }],
+  ],
+  bookmark: [
+    ["path", { d: "m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" }],
+  ],
+  trash: [
+    ["path", { d: "M3 6h18" }],
+    ["path", { d: "M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" }],
+    ["path", { d: "M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" }],
+  ],
+  plus: [
+    ["path", { d: "M5 12h14" }],
+    ["path", { d: "M12 5v14" }],
+  ],
+  message: [
+    ["path", { d: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" }],
+  ],
+  pencil: [
+    ["path", { d: "M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" }],
+  ],
+  chevronDown: [
+    ["path", { d: "m6 9 6 6 6-6" }],
   ],
 };
 
