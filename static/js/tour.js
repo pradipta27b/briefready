@@ -5,7 +5,7 @@
 
 import { el } from "./state.js";
 
-const TOUR_STORAGE_KEY = "briefready_tour_done";
+const TOUR_STORAGE_KEY = "br_tour_done";
 
 const TOUR_STEPS = [
   {

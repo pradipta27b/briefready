@@ -41,21 +41,27 @@
 
     <div class="landing-shell">
       <header class="landing-header">
-        <a class="landing-brand" href="/">
-          <img
-            src="{{ url_for('static', filename='img/briefready-logo.png') }}"
-            alt="BriefReady logo"
-            class="landing-logo-img"
-            width="34"
-            height="34"
-          />
-          <span class="landing-brand-name">BriefReady</span>
-        </a>
+        <div class="landing-header-inner">
+          <a class="landing-brand" href="/">
+            <img
+              src="{{ url_for('static', filename='img/briefready-logo.png') }}"
+              alt="BriefReady logo"
+              class="landing-logo-img"
+              width="34"
+              height="34"
+            />
+            <span class="landing-brand-name">BriefReady</span>
+          </a>
 
-        <nav class="landing-nav" aria-label="Landing navigation">
-          <a href="/app" class="landing-nav-link">Open app</a>
-          <a href="/signup" class="landing-nav-cta">Sign up</a>
-        </nav>
+          <nav class="landing-nav" aria-label="Landing navigation">
+            <a href="/app" class="landing-nav-link">Open app</a>
+            <span class="landing-nav-split" role="group" aria-label="Account actions">
+              <a href="/signup" class="landing-split-link">Sign up</a>
+              <span class="landing-split-sep" aria-hidden="true">/</span>
+              <a href="/app?auth=login" class="landing-split-link">Sign in</a>
+            </span>
+          </nav>
+        </div>
       </header>
 
       <main class="landing-hero">
@@ -85,9 +91,11 @@
               <span>Start Now</span>
               <span aria-hidden="true">&rarr;</span>
             </a>
-            <a href="/signup" class="btn-landing-secondary">
-              Create an account for free
-            </a>
+            <span class="btn-landing-secondary btn-landing-split" role="group" aria-label="Account options">
+              <a href="/signup" class="btn-split-link">Create an account for free</a>
+              <span class="btn-split-sep" aria-hidden="true">/</span>
+              <a href="/app?auth=login" class="btn-split-link btn-split-link--signin">Sign in</a>
+            </span>
           </div>
 
           <p class="hero-footnote">

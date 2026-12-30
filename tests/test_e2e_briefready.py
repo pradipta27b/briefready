@@ -125,7 +125,7 @@ def _new_context(browser: Browser, *, skip_tour: bool = False) -> BrowserContext
         permissions=["clipboard-read", "clipboard-write"],
     )
     if skip_tour:
-        ctx.add_init_script("localStorage.setItem('briefready_tour_done', '1');")
+        ctx.add_init_script("localStorage.setItem('br_tour_done', '1');")
     return ctx
 
 
@@ -176,14 +176,21 @@ def test_01_landing_preloader_and_ctas(browser: Browser, live_server: dict) -> N
         page.wait_for_url(f"{base}/app")
         assert page.locator("#source-input").is_visible()
 
-        # Back to / -> CTA 2: Create an account for free -> /signup (Create account mode)
+        # Back to / -> CTA 2 split links: "Create an account for free" -> /signup, "Sign in" -> /app?auth=login
         page.goto(f"{base}/", wait_until="domcontentloaded")
-        page.get_by_role("link", name="Create an account for free").click()
+        page.locator(".btn-landing-split").get_by_role("link", name="Create an account for free").click()
         page.wait_for_url(f"{base}/signup")
         page.locator("#auth-modal").wait_for(state="visible", timeout=4000)
         assert page.locator("#auth-modal-title").text_content() == "Create your account"
         assert page.locator("#auth-name-field").is_visible()
         assert page.locator("#btn-google-signin").is_disabled()
+
+        # Header split link "Sign in" -> /app?auth=login opens login modal
+        page.goto(f"{base}/", wait_until="domcontentloaded")
+        page.locator(".landing-nav-split").get_by_role("link", name="Sign in").click()
+        page.wait_for_url(f"{base}/app?auth=login")
+        page.locator("#auth-modal").wait_for(state="visible", timeout=4000)
+        assert page.locator("#auth-modal-title").text_content() == "Sign in to BriefReady"
 
         _assert_clean(issues)
     finally:
@@ -227,7 +234,7 @@ def test_02_guided_tour_complete_and_skip(browser: Browser, live_server: dict) -
                 page_a.locator(".tour-next").click()
 
         card.wait_for(state="hidden", timeout=2000)
-        assert page_a.evaluate("() => localStorage.getItem('briefready_tour_done')") == "1"
+        assert page_a.evaluate("() => localStorage.getItem('br_tour_done')") == "1"
 
         # Reload confirms it does not reopen
         page_a.reload(wait_until="networkidle")
@@ -439,6 +446,12 @@ def test_05_signed_in_persistence_rename_edge_cases_and_401(browser: Browser, li
 
         page.reload(wait_until="networkidle")
         assert page.locator(".sidebar-item-title").first.text_content() == "Bakery Scope Final"
+
+        # Even if br_tour_done is NOT set, tour MUST NOT auto-open for a signed-in user
+        page.evaluate("() => localStorage.removeItem('br_tour_done')")
+        page.reload(wait_until="networkidle")
+        page.wait_for_timeout(700)
+        assert page.locator("#tour-card").is_hidden()
 
         # Security check: unauthenticated PATCH /api/drafts/<id>/rename returns 401
         sess = requests.Session()

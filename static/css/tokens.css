@@ -2,10 +2,10 @@
 
 :root {
   color-scheme: light;
-  /* Core palette (Light) */
-  --desk: #EEF0F4;
+  /* Core palette (Light — warm paper canvas matching landing page) */
+  --desk: #F4F1EA;
   --sheet: #FFFFFF;
-  --sheet-subtle: #F6F7FA;
+  --sheet-subtle: #FFFFFF;
   --ink: #17213A;
   --ink-muted: #4A556E;
   --ink-faint: #5E6A85;
@@ -72,9 +72,9 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --desk: #10131C;
-  --sheet: #191E2B;
-  --sheet-subtle: #141925;
+  --desk: #14151A;
+  --sheet: #1B1D26;
+  --sheet-subtle: #161820;
   --ink: #E8EBF4;
   --ink-muted: #B0B9CE;
   --ink-faint: #8F99B2;

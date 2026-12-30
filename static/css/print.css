@@ -24,6 +24,7 @@
 
   /* Hide interactive chrome, threads, drawers, modals, toasts, and source editing UI */
   .topbar,
+  .app-grid-bg,
   .project-sidebar,
   .sidebar-backdrop,
   .tour-overlay,

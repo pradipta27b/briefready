@@ -983,12 +983,18 @@ async function init() {
       window.history.replaceState({}, "", "/app");
     }
 
-    const initialAuthMode = readInitialAuthMode();
+    const queryAuthMode =
+      params.get("auth") === "login" || params.get("auth") === "register"
+        ? params.get("auth")
+        : "";
+    const initialAuthMode = readInitialAuthMode() || queryAuthMode;
+
     if (initialAuthMode && !state.user) {
       openAuthModal(initialAuthMode);
-    } else if (!hasCompletedTour()) {
+    } else if (!state.user && !hasCompletedTour()) {
+      // Auto-open the 1/5 guide strictly once for first-time guest visitors (never for signed-in users).
       window.setTimeout(() => {
-        if (state.view === "paste" && !isAnyDrawerOpen()) {
+        if (!state.user && state.view === "paste" && !isAnyDrawerOpen()) {
           startTour(() => {
             setView("paste");
             if (window.innerWidth >= 1200) setSidebarOpen(true);
