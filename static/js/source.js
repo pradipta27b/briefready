@@ -176,13 +176,26 @@ function buildManuscriptNode(text, items, focusItemId, interactive = true) {
   return p;
 }
 
-export function renderSourcePane() {
+const SAMPLE_REPLY_TEXT =
+  "Target audience: Local bakery shoppers in Pune.\n" +
+  "Timeline: Launch by March 15, 2027.\n" +
+  "Budget: ₹45,000 fixed fee.\n" +
+  "Content owner: Maya will deliver photos and copy by March 1, 2027.\n" +
+  "Hosting & domain: Deployed on our existing Vercel account with domain crumb.in.\n" +
+  "Revisions: 2 revision rounds included.\n" +
+  "Definition of done: All pages live on HTTPS and contact form tested.";
+
+export function renderSourcePane(onSubmitReply = null, onClearReply = null) {
   const pane = document.getElementById("source-pane");
   if (!pane || !state.analysis) return;
 
   pane.textContent = "";
   const mode = state.analysis.verification_stats.mode;
   const focusId = state.activeItemId || state.lockedItemId;
+  const hasReply = Boolean(state.replyText && state.replyText.trim());
+
+  const originalItems = state.analysis.items.filter((i) => (i.source || "original") === "original");
+  const replyItems = state.analysis.items.filter((i) => i.source === "reply");
 
   const header = el("div", { className: "source-header" }, [
     el("div", { className: "source-title-wrap" }, [
@@ -194,9 +207,28 @@ export function renderSourcePane() {
     ]),
   ]);
 
-  const sheet = el("div", { className: "manuscript-sheet" }, [
-    buildManuscriptNode(state.sourceText, state.analysis.items, focusId, true),
-  ]);
+  if (hasReply) {
+    pane.appendChild(header);
+    pane.appendChild(el("p", { className: "source-block-label", text: "Original message" }));
+    pane.appendChild(
+      el("div", { className: "manuscript-sheet" }, [
+        buildManuscriptNode(state.sourceText, originalItems, focusId, true),
+      ])
+    );
+    pane.appendChild(el("p", { className: "source-block-label source-block-label--reply", text: "Client reply" }));
+    pane.appendChild(
+      el("div", { className: "manuscript-sheet manuscript-sheet--reply" }, [
+        buildManuscriptNode(state.replyText, replyItems, focusId, true),
+      ])
+    );
+  } else {
+    pane.appendChild(header);
+    pane.appendChild(
+      el("div", { className: "manuscript-sheet" }, [
+        buildManuscriptNode(state.sourceText, originalItems, focusId, true),
+      ])
+    );
+  }
 
   const legend = el("div", { className: "source-legend" }, [
     el("span", { className: "legend-item" }, [
@@ -214,10 +246,75 @@ export function renderSourcePane() {
     text: "Hover or click any finding to trace its curved thread back to the exact words it came from.",
   });
 
-  pane.appendChild(header);
-  pane.appendChild(sheet);
   pane.appendChild(legend);
   pane.appendChild(hint);
+
+  // Reply Loop inline section
+  if (onSubmitReply) {
+    const replyBox = el("div", { className: "reply-box" });
+    const actionsRow = el("div", { className: "reply-trigger-row" }, [
+      el("button", {
+        type: "button",
+        className: "btn-secondary",
+        "aria-expanded": state.replyOpen ? "true" : "false",
+        onClick: () => {
+          state.replyOpen = !state.replyOpen;
+          renderSourcePane(onSubmitReply, onClearReply);
+          scheduleThreadDraw();
+          if (state.replyOpen) {
+            const ta = document.getElementById("reply-input");
+            if (ta) ta.focus();
+          }
+        },
+      }, [hasReply ? "Edit client reply" : "Add client reply"]),
+      hasReply && onClearReply
+        ? el("button", {
+            type: "button",
+            className: "btn-ghost",
+            onClick: () => onClearReply(),
+          }, ["Clear reply"])
+        : null,
+    ]);
+    replyBox.appendChild(actionsRow);
+
+    if (state.replyOpen) {
+      const ta = el("textarea", {
+        id: "reply-input",
+        name: "reply-input",
+        className: "reply-textarea",
+        rows: "5",
+        placeholder: "Paste the client’s answer here to re-analyze alongside the original message…",
+        "aria-label": "Client reply message",
+      });
+      ta.value = state.replyText || "";
+
+      const form = el("form", {
+        className: "reply-form",
+        onSubmit: async (ev) => {
+          ev.preventDefault();
+          await onSubmitReply(ta.value);
+        },
+      }, [
+        ta,
+        el("div", { className: "reply-form-footer" }, [
+          el("button", {
+            type: "button",
+            className: "btn-ghost",
+            onClick: () => {
+              ta.value = SAMPLE_REPLY_TEXT;
+              ta.focus();
+            },
+          }, ["Fill sample reply"]),
+          el("button", { type: "submit", className: "btn-primary reply-submit-btn" }, [
+            "Re-analyze with reply",
+          ]),
+        ]),
+      ]);
+      replyBox.appendChild(form);
+    }
+
+    pane.appendChild(replyBox);
+  }
 
   scheduleThreadDraw();
 }
@@ -371,9 +468,10 @@ export function openSourceSheet(item, triggerEl = null) {
     closeBtn,
   ]);
 
+  const activeText = item.source === "reply" && state.replyText ? state.replyText : state.sourceText;
   const manuscriptWrap = el("div", { className: "sheet-manuscript" }, [
     item.quote
-      ? buildManuscriptNode(state.sourceText, [item], item.id, false)
+      ? buildManuscriptNode(activeText, [item], item.id, false)
       : el("p", {
           className: "manuscript-text",
           text: "No matching phrase in the client’s message. This item is marked Missing to avoid assumptions.",

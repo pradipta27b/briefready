@@ -254,7 +254,7 @@ def test_reply_loop_labels_source_and_increases_score():
     original = analyzer.SAMPLES[0]["text"]
     reply = (
         "Target audience: Local bakery shoppers in Pune.\n"
-        "Timeline: Launch by March 15, 2027 (replacing quickly).\n"
+        "Timeline: Launch by March 15, 2027.\n"
         "Budget: ₹45,000 fixed fee.\n"
         "Content owner: Maya will deliver photos and copy by March 1, 2027.\n"
         "Hosting & domain: Deployed on our existing Vercel account with domain crumb.in.\n"
@@ -262,8 +262,14 @@ def test_reply_loop_labels_source_and_increases_score():
         "Definition of done: All pages live on HTTPS and contact form tested."
     )
     res = analyzer.analyze_message(original, reply_text=reply)
-    assert "previous_score" in res["verification_stats"]
-    assert res["verification_stats"]["score_delta"] > 0
+    stats = res["verification_stats"]
+    assert "previous_score" in stats
+    assert stats["previous_score"] == 30
+    assert stats["readiness_score"] >= 80
+    assert stats["readiness_label"] == "Ready to Scope"
+    assert stats["score_delta"] >= 50
     sources = {i.get("source") for i in res["items"] if i["quote"]}
     assert "original" in sources
     assert "reply" in sources
+    # Confirmed reply timeline must supersede original "quickly" Unclear status
+    assert res["brief_fields"]["timeline"]["status"] == "Confirmed"

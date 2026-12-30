@@ -412,6 +412,12 @@ function renderTabs() {
         text: `${stats.readiness_score}`,
       }),
       el("span", { className: "mobile-score-lbl", text: stats.readiness_label }),
+      typeof stats.previous_score === "number"
+        ? el("span", {
+            className: `score-delta tabular${stats.score_delta >= 0 ? " score-delta--up" : " score-delta--down"}`,
+            text: `${stats.previous_score} → ${stats.readiness_score}`,
+          })
+        : null,
       el("button", {
         type: "button",
         className: "btn-ghost mobile-score-btn",
@@ -461,7 +467,7 @@ function renderTabs() {
           if (t.key === "brief") renderBriefPanel();
           if (t.key === "checklist") renderChecklistPanel();
           if (t.key === "questions") renderQuestionsPanel();
-          if (t.key === "source") renderSourcePane();
+          if (t.key === "source") renderSourceWithReplyHandlers();
         },
       }, [t.label])
     );
@@ -469,8 +475,40 @@ function renderTabs() {
   mobileBar.appendChild(mTabs);
 }
 
+function renderSourceWithReplyHandlers() {
+  renderSourcePane(
+    async (replyText) => {
+      const cleaned = (replyText || "").trim();
+      if (!cleaned) {
+        showToast("Paste a client reply first");
+        return;
+      }
+      const prevScore = state.analysis
+        ? state.analysis.verification_stats.readiness_score
+        : null;
+      await runAnalysis(state.sourceText, {
+        replyText: cleaned,
+        preserveEdits: true,
+        animateFrom: prevScore,
+      });
+    },
+    async () => {
+      const prevScore = state.analysis
+        ? state.analysis.verification_stats.readiness_score
+        : null;
+      state.replyText = "";
+      state.replyOpen = false;
+      await runAnalysis(state.sourceText, {
+        replyText: "",
+        preserveEdits: true,
+        animateFrom: prevScore,
+      });
+    }
+  );
+}
+
 function renderWorkspace() {
-  renderSourcePane();
+  renderSourceWithReplyHandlers();
   renderScoreHeader();
   renderTabs();
   renderReviewPanel();
@@ -482,6 +520,9 @@ function renderWorkspace() {
 
 function hydrateDraft(draft) {
   state.sourceText = draft.sourceText || "";
+  state.replyText = draft.replyText || "";
+  state.replyOpen = false;
+  state.animateScoreFrom = null;
   state.analysis = draft.analysis || null;
   state.overrides = draft.overrides ? { ...draft.overrides } : {};
   state.editedBrief = draft.editedBrief ? { ...draft.editedBrief } : {};
@@ -502,7 +543,10 @@ function hydrateDraft(draft) {
   showToast(`Loaded draft: ${draft.title}`);
 }
 
-async function runAnalysis(rawText, { preserveEdits = false } = {}) {
+async function runAnalysis(
+  rawText,
+  { preserveEdits = false, replyText = null, animateFrom = null } = {}
+) {
   showPasteError("");
   const max = state.config.max_text_length || 20000;
 
@@ -517,19 +561,31 @@ async function runAnalysis(rawText, { preserveEdits = false } = {}) {
     );
     return;
   }
+  const effectiveReply = replyText !== null ? replyText : "";
+  if (effectiveReply.length > max) {
+    showToast(`Reply exceeds ${max.toLocaleString()} characters.`);
+    return;
+  }
 
   state.loading = true;
   setLoadingStep("scan");
 
   try {
     setLoadingStep("extract");
-    const data = await apiPost("/api/analyze", {
+    const body = {
       text: rawText,
       custom_vague_words: state.customVagueWords,
-    });
+    };
+    if (effectiveReply.trim()) {
+      body.reply_text = effectiveReply;
+    }
+    const data = await apiPost("/api/analyze", body);
     setLoadingStep("guard");
 
     state.sourceText = rawText;
+    state.replyText = effectiveReply;
+    if (replyText !== null) state.replyOpen = false;
+    state.animateScoreFrom = typeof animateFrom === "number" ? animateFrom : null;
     state.analysis = data;
     state.filter = "all";
     state.activeItemId = null;
@@ -547,7 +603,12 @@ async function runAnalysis(rawText, { preserveEdits = false } = {}) {
 
     setView("workspace");
     if (!preserveEdits) window.scrollTo({ top: 0, behavior: "instant" });
-    showToast(`Analyzed — score ${data.verification_stats.readiness_score} (${data.verification_stats.readiness_label})`);
+    const stats = data.verification_stats;
+    if (typeof stats.previous_score === "number") {
+      showToast(`Score updated: ${stats.previous_score} → ${stats.readiness_score} (${stats.readiness_label})`);
+    } else {
+      showToast(`Analyzed — score ${stats.readiness_score} (${stats.readiness_label})`);
+    }
   } catch (err) {
     showPasteError(err.message || "Could not analyze message. Please try again.");
   } finally {
@@ -745,7 +806,7 @@ async function init() {
       syncActiveHighlights();
       scheduleThreadDraw();
     } else if (topic === "items") {
-      renderSourcePane();
+      renderSourceWithReplyHandlers();
       renderReviewPanel();
       renderBriefPanel();
       scheduleThreadDraw();

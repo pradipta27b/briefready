@@ -1223,6 +1223,18 @@ def _compute_field_statuses(items: list[dict[str, Any]]) -> dict[str, str]:
     statuses: dict[str, str] = {}
     for field in BRIEF_FIELDS:
         field_items = [i for i in items if i["field"] == field and i["reason"] != NEGATED_REASON]
+        reply_items = [i for i in field_items if i.get("source") == "reply" and i["status"] in ("Confirmed", "Unclear")]
+        # If the client's reply provides a Confirmed answer (and no new Unclear reply terms),
+        # it supersedes an earlier Unclear term from the original message.
+        if reply_items:
+            if any(i["status"] == "Unclear" for i in reply_items):
+                statuses[field] = "Unclear"
+            elif any(i["status"] == "Confirmed" for i in reply_items):
+                statuses[field] = "Confirmed"
+                continue
+            else:
+                statuses[field] = "Unclear"
+            continue
         if any(i["status"] == "Unclear" for i in field_items):
             statuses[field] = "Unclear"
         elif any(i["status"] == "Confirmed" for i in field_items):

@@ -31,6 +31,19 @@ export function renderScoreHeader() {
   const stats = state.analysis.verification_stats;
   const tone = scoreTone(stats.readiness_score);
 
+  const scoreNumberEl = el("span", {
+    className: `score-number score-number--${tone} tabular`,
+    text: String(stats.readiness_score),
+  });
+
+  const deltaPill =
+    typeof stats.previous_score === "number"
+      ? el("span", {
+          className: `score-delta tabular${stats.score_delta >= 0 ? " score-delta--up" : " score-delta--down"}`,
+          text: `${stats.previous_score} → ${stats.readiness_score} (${stats.score_delta >= 0 ? "+" : ""}${stats.score_delta})`,
+        })
+      : null;
+
   const scoreTrigger = el("button", {
     type: "button",
     className: "score-trigger",
@@ -42,12 +55,30 @@ export function renderScoreHeader() {
       scheduleThreadDraw();
     },
   }, [
-    el("span", {
-      className: `score-number score-number--${tone} tabular`,
-      text: String(stats.readiness_score),
-    }),
+    scoreNumberEl,
     el("span", { className: "score-label", text: stats.readiness_label }),
+    deltaPill,
   ]);
+
+  // Animate score number smoothly when a reply updates it (respects prefers-reduced-motion)
+  if (typeof state.animateScoreFrom === "number") {
+    const startVal = state.animateScoreFrom;
+    const endVal = stats.readiness_score;
+    state.animateScoreFrom = null;
+    const reduced =
+      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!reduced && startVal !== endVal) {
+      const startTime = performance.now();
+      const duration = 240;
+      const tick = (now) => {
+        const t = Math.min(1, (now - startTime) / duration);
+        const eased = 1 - Math.pow(1 - t, 3);
+        scoreNumberEl.textContent = String(Math.round(startVal + (endVal - startVal) * eased));
+        if (t < 1) window.requestAnimationFrame(tick);
+      };
+      window.requestAnimationFrame(tick);
+    }
+  }
 
   const explainBtn = el("button", {
     type: "button",
@@ -221,9 +252,16 @@ export function renderReviewPanel() {
 
       const fieldLabel = item.field ? FIELD_LABELS[item.field] || item.field : null;
       const showFieldTag = fieldLabel && fieldLabel.toLowerCase() !== item.label.toLowerCase();
+      const showSourceTag = Boolean(state.replyText && item.quote);
       const titleLine = el("div", { className: "review-title-line" }, [
         el("span", { className: "review-item-label", text: item.label }),
         showFieldTag ? el("span", { className: "review-field-tag", text: fieldLabel }) : null,
+        showSourceTag
+          ? el("span", {
+              className: `source-tag source-tag--${item.source === "reply" ? "reply" : "original"}`,
+              text: item.source === "reply" ? "Reply" : "Original",
+            })
+          : null,
       ]);
 
       const main = el("div", { className: "review-main" }, [titleLine]);

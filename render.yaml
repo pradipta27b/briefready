@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: briefready
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app
+    healthCheckPath: /api/config
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12"
+      - key: FLASK_ENV
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_PATH
+        value: /var/data/briefready.db
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_BASE_URL
+        sync: false
+      - key: LLM_MODEL
+        sync: false
+    # NOTE: Render's free filesystem is ephemeral. On a paid plan, uncomment the
+    # persistent disk block below so SQLite user accounts and drafts survive redeploys.
+    # disk:
+    #   name: briefready-data
+    #   mountPath: /var/data
+    #   sizeGB: 1

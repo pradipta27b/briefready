@@ -185,6 +185,7 @@ function buildCurrentDraftPayload() {
     score: state.analysis.verification_stats.readiness_score,
     readinessLabel: state.analysis.verification_stats.readiness_label,
     sourceText: state.sourceText,
+    replyText: state.replyText || "",
     analysis: state.analysis,
     overrides: { ...state.overrides },
     editedBrief: { ...state.editedBrief },

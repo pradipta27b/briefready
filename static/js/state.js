@@ -58,6 +58,9 @@ export const state = {
   desktopTab: "review", // "review" | "brief" | "checklist" | "questions"
   mobileTab: "review", // "source" | "review" | "brief" | "checklist" | "questions"
   sourceText: "",
+  replyText: "",
+  replyOpen: false,
+  animateScoreFrom: null,
   analysis: null, // response from POST /api/analyze
   filter: "all", // "all" | "Confirmed" | "Unclear" | "Missing"
   activeItemId: null, // hovered/focused item for SVG thread
