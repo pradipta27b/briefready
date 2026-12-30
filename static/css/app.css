@@ -2155,3 +2155,123 @@ button:disabled {
     justify-content: center;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Phase D: Auth Dialog, Account Menu & Header Fit
+   -------------------------------------------------------------------------- */
+
+.account-wrap {
+  position: relative;
+}
+
+.account-menu-head {
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: var(--sp-1);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.account-menu-name {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.account-wrap .export-menu {
+  min-width: 232px;
+  max-width: 280px;
+}
+
+.account-menu-email {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.auth-dialog {
+  max-width: 420px;
+}
+
+.auth-intro {
+  margin: 0 0 var(--sp-4);
+  line-height: 1.45;
+}
+
+.auth-mode-switch {
+  display: flex;
+  width: 100%;
+  margin-bottom: var(--sp-4);
+}
+
+.auth-mode-switch .segmented-btn {
+  flex: 1;
+  height: 34px;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.form-label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.auth-input {
+  flex: 0 0 auto;
+  height: 38px;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: var(--sp-4) 0;
+  font-size: var(--text-xs);
+  color: var(--ink-faint);
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--rule);
+}
+
+.auth-google-btn {
+  height: 38px;
+}
+
+.auth-google-note {
+  margin: var(--sp-2) 0 0;
+  line-height: 1.4;
+}
+
+.inline-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+@media (max-width: 520px) {
+  .nav-btn {
+    width: 32px;
+    height: 32px;
+  }
+}

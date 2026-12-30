@@ -27,6 +27,8 @@ import { renderBriefPanel, renderChecklistPanel } from "./brief.js";
 import { renderQuestionsPanel } from "./questions.js";
 import {
   loadCustomVagueWords,
+  syncDictionaryFromServer,
+  refreshCloudDrafts,
   toggleExportMenu,
   closeExportMenu,
   openDraftsDrawer,
@@ -36,6 +38,7 @@ import {
 } from "./export.js";
 
 let lastFocusedBeforeModal = null;
+let authMode = "login"; // "login" | "register"
 
 function setView(view) {
   state.view = view;
@@ -192,6 +195,155 @@ function closeSamplesModal() {
     lastFocusedBeforeModal.focus();
   }
   lastFocusedBeforeModal = null;
+}
+
+/* --------------------------------------------------------------------------
+   Accounts: Auth Modal & Account Menu Popover
+   -------------------------------------------------------------------------- */
+
+function updateAuthUI() {
+  const btn = document.getElementById("btn-auth");
+  const label = document.getElementById("auth-btn-label");
+  const googleBtn = document.getElementById("btn-google-signin");
+  const googleNote = document.getElementById("auth-google-note");
+  if (btn && label) {
+    if (state.user) {
+      const shortName = (state.user.name || state.user.email || "Account").split(" ")[0].slice(0, 14);
+      label.textContent = shortName;
+      btn.setAttribute("aria-label", `Account menu for ${state.user.name || state.user.email}`);
+      btn.setAttribute("aria-haspopup", "menu");
+      btn.setAttribute("aria-expanded", "false");
+    } else {
+      label.textContent = "Sign in";
+      btn.setAttribute("aria-label", "Sign in");
+      btn.setAttribute("aria-haspopup", "dialog");
+      btn.removeAttribute("aria-expanded");
+    }
+  }
+  if (googleBtn && googleNote) {
+    const enabled = Boolean(state.config.google_enabled);
+    googleBtn.disabled = !enabled;
+    if (enabled) {
+      googleNote.classList.add("hidden");
+      googleNote.textContent = "";
+    } else {
+      googleNote.classList.remove("hidden");
+      googleNote.textContent =
+        "Google sign-in is disabled on this server because GOOGLE_CLIENT_ID is not configured. Use email/password above or continue in Guest Mode.";
+    }
+  }
+}
+
+function setAuthMode(mode) {
+  authMode = mode === "register" ? "register" : "login";
+  const isReg = authMode === "register";
+  document.getElementById("auth-modal-title").textContent = isReg
+    ? "Create your account"
+    : "Sign in to BriefReady";
+  document.getElementById("auth-tab-login").classList.toggle("is-active", !isReg);
+  document.getElementById("auth-tab-login").setAttribute("aria-pressed", !isReg ? "true" : "false");
+  document.getElementById("auth-tab-register").classList.toggle("is-active", isReg);
+  document.getElementById("auth-tab-register").setAttribute("aria-pressed", isReg ? "true" : "false");
+  document.getElementById("auth-name-field").classList.toggle("hidden", !isReg);
+  document.getElementById("auth-submit-btn").textContent = isReg ? "Create account" : "Sign in";
+  document.getElementById("auth-password").setAttribute("autocomplete", isReg ? "new-password" : "current-password");
+  showAuthError("");
+}
+
+function showAuthError(message) {
+  const box = document.getElementById("auth-error");
+  if (!box) return;
+  box.textContent = "";
+  if (!message) {
+    box.classList.add("hidden");
+    return;
+  }
+  box.appendChild(icon("alert", 16));
+  box.appendChild(el("span", { text: message }));
+  box.classList.remove("hidden");
+}
+
+function openAuthModal(mode = "login") {
+  const modal = document.getElementById("auth-modal");
+  if (!modal) return;
+  closeAccountMenu();
+  closeExportMenu();
+  lastFocusedBeforeModal = document.activeElement;
+  setAuthMode(mode);
+  updateAuthUI();
+  modal.classList.remove("hidden");
+  const focusTarget = document.getElementById(mode === "register" ? "auth-name" : "auth-email");
+  if (focusTarget) focusTarget.focus();
+}
+
+function closeAuthModal() {
+  const modal = document.getElementById("auth-modal");
+  if (!modal || modal.classList.contains("hidden")) return;
+  modal.classList.add("hidden");
+  showAuthError("");
+  if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === "function") {
+    lastFocusedBeforeModal.focus();
+  }
+  lastFocusedBeforeModal = null;
+}
+
+function closeAccountMenu() {
+  const menu = document.getElementById("account-menu");
+  const btn = document.getElementById("btn-auth");
+  if (menu) menu.classList.add("hidden");
+  if (btn && state.user) btn.setAttribute("aria-expanded", "false");
+}
+
+function toggleAccountMenu() {
+  const menu = document.getElementById("account-menu");
+  const btn = document.getElementById("btn-auth");
+  if (!menu || !btn || !state.user) return;
+  if (!menu.classList.contains("hidden")) {
+    closeAccountMenu();
+    return;
+  }
+  closeExportMenu();
+  menu.textContent = "";
+  menu.appendChild(
+    el("div", { className: "account-menu-head" }, [
+      el("span", { className: "account-menu-name", text: state.user.name }),
+      el("span", { className: "muted-note account-menu-email", text: state.user.email }),
+    ])
+  );
+  menu.appendChild(
+    el("button", {
+      type: "button",
+      role: "menuitem",
+      className: "export-menu-item",
+      onClick: () => {
+        closeAccountMenu();
+        openDraftsDrawer(hydrateDraft, () => openAuthModal("login"));
+      },
+    }, [icon("cloud", 15), el("span", { text: "Account drafts" })])
+  );
+  menu.appendChild(
+    el("button", {
+      type: "button",
+      role: "menuitem",
+      className: "export-menu-item",
+      onClick: async () => {
+        closeAccountMenu();
+        try {
+          const res = await apiPost("/auth/logout", {});
+          if (res.csrf_token) state.csrfToken = res.csrf_token;
+          state.user = null;
+          state.cloudDrafts = [];
+          state.customVagueWords = loadCustomVagueWords();
+          updateAuthUI();
+          showToast("Signed out");
+        } catch (err) {
+          showToast(err.message || "Could not sign out");
+        }
+      },
+    }, [icon("logOut", 15), el("span", { text: "Sign out" })])
+  );
+  menu.classList.remove("hidden");
+  btn.setAttribute("aria-expanded", "true");
 }
 
 function renderTabs() {
@@ -448,22 +600,74 @@ async function init() {
 
   document.getElementById("btn-drafts").addEventListener("click", () => {
     closeExportMenu();
-    openDraftsDrawer(hydrateDraft);
+    closeAccountMenu();
+    openDraftsDrawer(hydrateDraft, () => openAuthModal("login"));
   });
   document.getElementById("drafts-drawer-close").addEventListener("click", closeDrawers);
   document.getElementById("drafts-drawer-backdrop").addEventListener("click", (ev) => {
     if (ev.target.id === "drafts-drawer-backdrop") closeDrawers();
   });
 
+  // Auth dialog & account menu
+  document.getElementById("btn-auth").addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    if (state.user) {
+      toggleAccountMenu();
+    } else {
+      openAuthModal("login");
+    }
+  });
+  document.getElementById("auth-modal-close").addEventListener("click", closeAuthModal);
+  document.getElementById("auth-modal").addEventListener("click", (ev) => {
+    if (ev.target.id === "auth-modal") closeAuthModal();
+  });
+  document.getElementById("auth-tab-login").addEventListener("click", () => setAuthMode("login"));
+  document.getElementById("auth-tab-register").addEventListener("click", () => setAuthMode("register"));
+  document.getElementById("btn-google-signin").addEventListener("click", () => {
+    if (!state.config.google_enabled) return;
+    window.location.href = "/auth/google";
+  });
+  document.getElementById("auth-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    showAuthError("");
+    const email = document.getElementById("auth-email").value.trim();
+    const password = document.getElementById("auth-password").value;
+    const name = document.getElementById("auth-name").value.trim();
+    const submitBtn = document.getElementById("auth-submit-btn");
+    submitBtn.disabled = true;
+    try {
+      const res =
+        authMode === "register"
+          ? await apiPost("/auth/register", { name, email, password })
+          : await apiPost("/auth/login", { email, password });
+      if (res.csrf_token) state.csrfToken = res.csrf_token;
+      state.user = res.user;
+      updateAuthUI();
+      closeAuthModal();
+      document.getElementById("auth-form").reset();
+      await Promise.all([syncDictionaryFromServer(), refreshCloudDrafts()]);
+      showToast(authMode === "register" ? `Account created — welcome, ${res.user.name}` : `Signed in as ${res.user.name}`);
+    } catch (err) {
+      showAuthError(err.message || "Authentication failed.");
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
   // Export popover
   document.getElementById("btn-export").addEventListener("click", (ev) => {
     ev.stopPropagation();
+    closeAccountMenu();
     toggleExportMenu();
   });
   document.addEventListener("click", (ev) => {
     const wrap = document.getElementById("export-wrap");
     if (wrap && !wrap.contains(ev.target)) {
       closeExportMenu();
+    }
+    const accWrap = document.getElementById("account-wrap");
+    if (accWrap && !accWrap.contains(ev.target)) {
+      closeAccountMenu();
     }
   });
 
@@ -495,6 +699,16 @@ async function init() {
       const exportMenu = document.getElementById("export-menu");
       if (exportMenu && !exportMenu.classList.contains("hidden")) {
         closeExportMenu();
+        return;
+      }
+      const accMenu = document.getElementById("account-menu");
+      if (accMenu && !accMenu.classList.contains("hidden")) {
+        closeAccountMenu();
+        return;
+      }
+      const authModal = document.getElementById("auth-modal");
+      if (authModal && !authModal.classList.contains("hidden")) {
+        closeAuthModal();
         return;
       }
       if (isAnyDrawerOpen()) {
@@ -540,18 +754,34 @@ async function init() {
     }
   });
 
-  // Load config & samples from backend
+  // Load config, samples, and current auth session from backend
   try {
-    const [cfg, samplesData] = await Promise.all([
+    const [cfg, samplesData, meData] = await Promise.all([
       apiGet("/api/config"),
       apiGet("/api/samples"),
+      apiGet("/api/me"),
     ]);
     state.config = cfg;
-    if (cfg.csrf_token) state.csrfToken = cfg.csrf_token;
+    if (meData.csrf_token || cfg.csrf_token) {
+      state.csrfToken = meData.csrf_token || cfg.csrf_token;
+    }
+    state.user = meData.user || null;
     state.samples = samplesData.samples || [];
     renderModeIndicator();
     renderSamples();
+    updateAuthUI();
     updateCharCount();
+    if (state.user) {
+      await Promise.all([syncDictionaryFromServer(), refreshCloudDrafts()]);
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("auth") === "signed_in" && state.user) {
+      showToast(`Signed in as ${state.user.name}`);
+      window.history.replaceState({}, "", "/");
+    } else if (params.get("auth_error")) {
+      showToast("Google sign-in could not be completed.");
+      window.history.replaceState({}, "", "/");
+    }
   } catch (err) {
     showPasteError("Could not reach the BriefReady server. Refresh the page and try again.");
   }

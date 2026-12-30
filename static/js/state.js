@@ -70,6 +70,8 @@ export const state = {
   questionTone: "casual", // "casual" | "formal"
   questionEdits: {}, // { [qId]: { casual?: string, formal?: string } }
   customVagueWords: [], // user-defined vague terms
+  user: null, // null in Guest Mode; { id, email, name, auth_provider } when signed in
+  cloudDrafts: [], // drafts fetched from /api/drafts for signed-in user
   loading: false,
   theme: "light",
 };
@@ -238,6 +240,18 @@ const LUCIDE_PATHS = {
   chevronDown: [
     ["path", { d: "m6 9 6 6 6-6" }],
   ],
+  user: [
+    ["path", { d: "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" }],
+    ["circle", { cx: 12, cy: 7, r: 4 }],
+  ],
+  logOut: [
+    ["path", { d: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" }],
+    ["polyline", { points: "16 17 21 12 16 7" }],
+    ["line", { x1: 21, x2: 9, y1: 12, y2: 12 }],
+  ],
+  cloud: [
+    ["path", { d: "M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" }],
+  ],
 };
 
 export function icon(name, size = 14) {
@@ -312,6 +326,44 @@ export async function apiPost(path, body) {
       "X-CSRF-Token": state.csrfToken,
     },
     body: JSON.stringify(body),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    const err = new Error(data.error || `Request failed (${resp.status})`);
+    err.status = resp.status;
+    throw err;
+  }
+  return data;
+}
+
+export async function apiPut(path, body) {
+  const resp = await fetch(path, {
+    method: "PUT",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "X-CSRF-Token": state.csrfToken,
+    },
+    body: JSON.stringify(body),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    const err = new Error(data.error || `Request failed (${resp.status})`);
+    err.status = resp.status;
+    throw err;
+  }
+  return data;
+}
+
+export async function apiDelete(path) {
+  const resp = await fetch(path, {
+    method: "DELETE",
+    credentials: "same-origin",
+    headers: {
+      Accept: "application/json",
+      "X-CSRF-Token": state.csrfToken,
+    },
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {

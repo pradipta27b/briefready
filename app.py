@@ -1,20 +1,38 @@
-"""BriefReady Flask server (Phase B: core routes, security headers, CSRF, rate limiting)."""
+"""BriefReady Flask server (routes, auth, user-scoped drafts/dictionary, security)."""
 
 from __future__ import annotations
 
 import os
+import re
 import secrets
+import sqlite3
 import time
 from collections import defaultdict, deque
 from functools import wraps
 from typing import Any
 
+from authlib.integrations.flask_client import OAuth
 from dotenv import load_dotenv
-from flask import Flask, jsonify, make_response, render_template, request, session
+from flask import (
+    Flask,
+    jsonify,
+    make_response,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from werkzeug.security import check_password_hash, generate_password_hash
 
 import analyzer
+import db
 
 load_dotenv()
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_MIN_PASSWORD_LEN = 8
+_MAX_DRAFT_BYTES = 250_000
 
 
 def _is_production() -> bool:
@@ -29,6 +47,10 @@ def create_app() -> Flask:
         # Ephemeral per-process key for local zero-.env runs; set SECRET_KEY in production.
         secret_key = secrets.token_hex(32)
 
+    google_client_id = (os.getenv("GOOGLE_CLIENT_ID") or "").strip()
+    google_client_secret = (os.getenv("GOOGLE_CLIENT_SECRET") or "").strip()
+    google_enabled = bool(google_client_id and google_client_secret)
+
     app.config.update(
         SECRET_KEY=secret_key,
         SESSION_COOKIE_HTTPONLY=True,
@@ -37,6 +59,19 @@ def create_app() -> Flask:
         # Slightly larger than 20k chars (UTF-8 multi-byte JSON payload) so Flask hands it to our 413 handler.
         MAX_CONTENT_LENGTH=512 * 1024,
     )
+
+    db.init_db()
+
+    oauth = OAuth(app)
+    google_client = None
+    if google_enabled:
+        google_client = oauth.register(
+            name="google",
+            client_id=google_client_id,
+            client_secret=google_client_secret,
+            server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
+            client_kwargs={"scope": "openid email profile"},
+        )
 
     # In-memory sliding-window rate limiter for POST /api/analyze (per client IP).
     analyze_hits: dict[str, deque[float]] = defaultdict(deque)
@@ -50,14 +85,43 @@ def create_app() -> Flask:
             session["csrf_token"] = token
         return token
 
+    def rotate_csrf_token() -> str:
+        token = secrets.token_urlsafe(32)
+        session["csrf_token"] = token
+        return token
+
     def require_csrf(fn):
         @wraps(fn)
         def wrapper(*args, **kwargs):
             expected = session.get("csrf_token")
             provided = request.headers.get("X-CSRF-Token") or ""
             if not expected or not provided or not secrets.compare_digest(expected, provided):
-                return jsonify({"error": "Invalid or missing CSRF token. Refresh the page and try again."}), 403
+                return (
+                    jsonify(
+                        {"error": "Invalid or missing CSRF token. Refresh the page and try again."}
+                    ),
+                    403,
+                )
             return fn(*args, **kwargs)
+
+        return wrapper
+
+    def get_current_user() -> dict[str, Any] | None:
+        uid = session.get("user_id")
+        if not uid or not isinstance(uid, str):
+            return None
+        user = db.get_user_by_id(uid)
+        if user is None:
+            session.pop("user_id", None)
+        return user
+
+    def require_auth(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            user = get_current_user()
+            if user is None:
+                return jsonify({"error": "Sign in required for this action."}), 401
+            return fn(user, *args, **kwargs)
 
         return wrapper
 
@@ -121,14 +185,17 @@ def create_app() -> Flask:
     @app.get("/")
     def index():
         csrf_token = ensure_csrf_token()
-        resp = make_response(
+        return make_response(
             render_template(
                 "index.html",
                 csrf_token=csrf_token,
                 max_length=analyzer.MAX_TEXT_LENGTH,
             )
         )
-        return resp
+
+    # ------------------------------------------------------------------
+    # Public config, samples, and analysis
+    # ------------------------------------------------------------------
 
     @app.get("/api/config")
     def api_config():
@@ -141,10 +208,7 @@ def create_app() -> Flask:
                 "llm_provider": llm_cfg["provider"] if llm_cfg else None,
                 "max_text_length": analyzer.MAX_TEXT_LENGTH,
                 "default_vague_terms": list(analyzer.DEFAULT_VAGUE_TERMS),
-                "google_enabled": bool(
-                    (os.getenv("GOOGLE_CLIENT_ID") or "").strip()
-                    and (os.getenv("GOOGLE_CLIENT_SECRET") or "").strip()
-                ),
+                "google_enabled": google_enabled,
             }
         )
 
@@ -174,10 +238,7 @@ def create_app() -> Flask:
         reply_text = data.get("reply_text")
 
         if not isinstance(text, str) or not text.strip():
-            return (
-                jsonify({"error": "Paste a client message before analyzing."}),
-                400,
-            )
+            return jsonify({"error": "Paste a client message before analyzing."}), 400
 
         if len(text) > analyzer.MAX_TEXT_LENGTH:
             return (
@@ -229,6 +290,188 @@ def create_app() -> Flask:
                     413,
                 )
             return jsonify({"error": "Could not analyze message."}), 400
+
+    # ------------------------------------------------------------------
+    # Authentication (Google OAuth + Email/Password)
+    # ------------------------------------------------------------------
+
+    @app.get("/api/me")
+    def api_me():
+        return jsonify(
+            {
+                "user": get_current_user(),
+                "csrf_token": ensure_csrf_token(),
+                "google_enabled": google_enabled,
+            }
+        )
+
+    @app.get("/auth/google")
+    def auth_google():
+        if not google_enabled or google_client is None:
+            return (
+                jsonify(
+                    {
+                        "error": "Google sign-in is not configured on this server. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or use email/password or Guest Mode."
+                    }
+                ),
+                503,
+            )
+        redirect_uri = url_for("auth_google_callback", _external=True)
+        return google_client.authorize_redirect(redirect_uri)
+
+    @app.get("/auth/google/callback")
+    def auth_google_callback():
+        if not google_enabled or google_client is None:
+            return redirect("/?auth_error=google_disabled")
+        try:
+            token = google_client.authorize_access_token()
+            userinfo = token.get("userinfo") or google_client.userinfo()
+            sub = str(userinfo.get("sub") or "").strip()
+            email = str(userinfo.get("email") or "").strip().lower()
+            name = str(userinfo.get("name") or email.split("@")[0]).strip()
+            if not sub or not email or not userinfo.get("email_verified", True):
+                return redirect("/?auth_error=google_unverified")
+            user = db.upsert_google_user(sub, email, name)
+            session.clear()
+            session["user_id"] = user["id"]
+            rotate_csrf_token()
+            return redirect("/?auth=signed_in")
+        except Exception:
+            return redirect("/?auth_error=google_failed")
+
+    @app.post("/auth/register")
+    @require_csrf
+    def auth_register():
+        data: Any = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Invalid request body."}), 400
+
+        email = str(data.get("email") or "").strip().lower()
+        name = str(data.get("name") or "").strip()
+        password = str(data.get("password") or "")
+
+        if not name or len(name) > 80:
+            return jsonify({"error": "Enter your name (1–80 characters)."}), 400
+        if not _EMAIL_RE.match(email) or len(email) > 160:
+            return jsonify({"error": "Enter a valid email address."}), 400
+        if len(password) < _MIN_PASSWORD_LEN:
+            return (
+                jsonify({"error": f"Password must be at least {_MIN_PASSWORD_LEN} characters."}),
+                400,
+            )
+
+        pw_hash = generate_password_hash(password)
+        try:
+            user = db.create_email_user(email, name, pw_hash)
+        except sqlite3.IntegrityError:
+            return jsonify({"error": "An account with that email already exists. Try signing in."}), 409
+
+        session.clear()
+        session["user_id"] = user["id"]
+        new_csrf = rotate_csrf_token()
+        return jsonify({"user": user, "csrf_token": new_csrf}), 201
+
+    @app.post("/auth/login")
+    @require_csrf
+    def auth_login():
+        data: Any = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Invalid request body."}), 400
+
+        email = str(data.get("email") or "").strip().lower()
+        password = str(data.get("password") or "")
+        if not _EMAIL_RE.match(email) or not password:
+            return jsonify({"error": "Enter both email and password."}), 400
+
+        row = db.get_user_auth_row_by_email(email)
+        if row is None or not row["password_hash"]:
+            return jsonify({"error": "Invalid email or password."}), 401
+        if not check_password_hash(row["password_hash"], password):
+            return jsonify({"error": "Invalid email or password."}), 401
+
+        user = db.get_user_by_id(row["id"])
+        session.clear()
+        session["user_id"] = row["id"]
+        new_csrf = rotate_csrf_token()
+        return jsonify({"user": user, "csrf_token": new_csrf})
+
+    @app.post("/auth/logout")
+    @require_csrf
+    def auth_logout():
+        session.clear()
+        new_csrf = rotate_csrf_token()
+        return jsonify({"ok": True, "csrf_token": new_csrf})
+
+    # ------------------------------------------------------------------
+    # User-scoped Drafts & Dictionary
+    # ------------------------------------------------------------------
+
+    @app.get("/api/drafts")
+    @require_auth
+    def api_get_drafts(user: dict[str, Any]):
+        return jsonify({"drafts": db.list_drafts_for_user(user["id"])})
+
+    @app.post("/api/drafts")
+    @require_csrf
+    @require_auth
+    def api_create_draft(user: dict[str, Any]):
+        data: Any = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Draft payload must be a JSON object."}), 400
+
+        source_text = data.get("sourceText")
+        analysis = data.get("analysis")
+        if not isinstance(source_text, str) or not source_text.strip() or not isinstance(analysis, dict):
+            return jsonify({"error": "Analyze a message before saving a draft."}), 400
+
+        payload = {
+            "sourceText": source_text,
+            "analysis": analysis,
+            "overrides": data.get("overrides") if isinstance(data.get("overrides"), dict) else {},
+            "editedBrief": data.get("editedBrief") if isinstance(data.get("editedBrief"), dict) else {},
+            "checklist": data.get("checklist") if isinstance(data.get("checklist"), list) else [],
+            "questions": data.get("questions") if isinstance(data.get("questions"), list) else [],
+            "questionTone": "formal" if data.get("questionTone") == "formal" else "casual",
+            "questionEdits": data.get("questionEdits") if isinstance(data.get("questionEdits"), dict) else {},
+        }
+        raw_len = len(str(payload).encode("utf-8"))
+        if raw_len > _MAX_DRAFT_BYTES:
+            return jsonify({"error": "Draft is too large to save."}), 413
+
+        title = str(data.get("title") or source_text.strip().splitlines()[0])[:120]
+        stats = analysis.get("verification_stats") if isinstance(analysis.get("verification_stats"), dict) else {}
+        score = int(stats.get("readiness_score") or 0)
+        readiness_label = str(stats.get("readiness_label") or "")
+
+        try:
+            saved = db.create_draft_for_user(user["id"], title, score, readiness_label, payload)
+            return jsonify({"draft": saved}), 201
+        except ValueError:
+            return jsonify({"error": "Draft limit reached (50 saved drafts). Delete one to save another."}), 409
+
+    @app.delete("/api/drafts/<draft_id>")
+    @require_csrf
+    @require_auth
+    def api_delete_draft(user: dict[str, Any], draft_id: str):
+        deleted = db.delete_draft_for_user(user["id"], draft_id)
+        if not deleted:
+            return jsonify({"error": "Draft not found."}), 404
+        return jsonify({"ok": True})
+
+    @app.get("/api/dictionary")
+    @require_auth
+    def api_get_dictionary(user: dict[str, Any]):
+        return jsonify({"words": db.get_dictionary_for_user(user["id"])})
+
+    @app.put("/api/dictionary")
+    @require_csrf
+    @require_auth
+    def api_put_dictionary(user: dict[str, Any]):
+        data: Any = request.get_json(silent=True)
+        if not isinstance(data, dict) or not isinstance(data.get("words"), list):
+            return jsonify({"error": "Request must include a 'words' list."}), 400
+        saved = db.set_dictionary_for_user(user["id"], data["words"])
+        return jsonify({"words": saved})
 
     return app
 

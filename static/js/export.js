@@ -6,6 +6,10 @@
 import {
   state,
   BRIEF_FIELD_ORDER,
+  apiGet,
+  apiPost,
+  apiPut,
+  apiDelete,
   el,
   icon,
   showToast,
@@ -174,17 +178,10 @@ function writeGuestDrafts(drafts) {
   }
 }
 
-export function saveGuestDraft() {
-  if (!state.analysis || !state.sourceText.trim()) {
-    showToast("Analyze a message before saving a draft");
-    return;
-  }
-  const drafts = loadGuestDrafts();
+function buildCurrentDraftPayload() {
   const firstLine = state.sourceText.trim().split(/\r?\n/)[0].slice(0, 64);
-  const draft = {
-    id: `draft_${Date.now()}`,
+  return {
     title: firstLine || "Untitled draft",
-    savedAt: new Date().toISOString(),
     score: state.analysis.verification_stats.readiness_score,
     readinessLabel: state.analysis.verification_stats.readiness_label,
     sourceText: state.sourceText,
@@ -196,15 +193,77 @@ export function saveGuestDraft() {
     questionEdits: JSON.parse(JSON.stringify(state.questionEdits)),
     questions: state.questions.map((q) => ({ ...q })),
   };
+}
+
+export async function saveDraft() {
+  if (!state.analysis || !state.sourceText.trim()) {
+    showToast("Analyze a message before saving a draft");
+    return false;
+  }
+  const payload = buildCurrentDraftPayload();
+  if (state.user) {
+    try {
+      const res = await apiPost("/api/drafts", payload);
+      state.cloudDrafts = [res.draft, ...state.cloudDrafts.filter((d) => d.id !== res.draft.id)];
+      showToast("Draft saved to your account");
+      return true;
+    } catch (err) {
+      showToast(err.message || "Could not save draft");
+      return false;
+    }
+  }
+  return saveGuestDraft();
+}
+
+export function saveGuestDraft() {
+  if (!state.analysis || !state.sourceText.trim()) {
+    showToast("Analyze a message before saving a draft");
+    return false;
+  }
+  const drafts = loadGuestDrafts();
+  const payload = buildCurrentDraftPayload();
+  const draft = {
+    id: `draft_${Date.now()}`,
+    savedAt: new Date().toISOString(),
+    source: "local",
+    ...payload,
+  };
   drafts.unshift(draft);
   writeGuestDrafts(drafts);
   showToast("Draft saved locally");
+  return true;
 }
 
 export function deleteGuestDraft(id) {
   const drafts = loadGuestDrafts().filter((d) => d.id !== id);
   writeGuestDrafts(drafts);
   showToast("Draft deleted");
+}
+
+export async function refreshCloudDrafts() {
+  if (!state.user) {
+    state.cloudDrafts = [];
+    return [];
+  }
+  try {
+    const res = await apiGet("/api/drafts");
+    state.cloudDrafts = Array.isArray(res.drafts) ? res.drafts : [];
+  } catch {
+    state.cloudDrafts = [];
+  }
+  return state.cloudDrafts;
+}
+
+export async function deleteCloudDraft(id) {
+  try {
+    await apiDelete(`/api/drafts/${encodeURIComponent(id)}`);
+    state.cloudDrafts = state.cloudDrafts.filter((d) => d.id !== id);
+    showToast("Cloud draft deleted");
+    return true;
+  } catch (err) {
+    showToast(err.message || "Could not delete draft");
+    return false;
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -240,6 +299,27 @@ export function saveCustomVagueWords(words) {
   } catch {
     // Ignore storage errors silently
   }
+  if (state.user) {
+    apiPut("/api/dictionary", { words: cleaned }).catch(() => {
+      showToast("Could not sync dictionary to your account");
+    });
+  }
+}
+
+export async function syncDictionaryFromServer() {
+  if (!state.user) return;
+  try {
+    const res = await apiGet("/api/dictionary");
+    const serverWords = Array.isArray(res.words) ? res.words : [];
+    state.customVagueWords = serverWords;
+    try {
+      localStorage.setItem(DICT_KEY, JSON.stringify(serverWords));
+    } catch {
+      // Ignore storage errors silently
+    }
+  } catch {
+    // Keep existing local words if network fails
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -270,7 +350,7 @@ export function toggleExportMenu() {
     { label: "Copy questions", icon: "message", run: copyQuestions },
     { label: "Download .md", icon: "download", run: downloadMarkdown },
     { label: "Print / Save PDF", icon: "printer", run: printPdf },
-    { label: "Save draft", icon: "bookmark", run: saveGuestDraft },
+    { label: state.user ? "Save to account" : "Save draft", icon: "bookmark", run: saveDraft },
   ];
 
   for (const a of actions) {
@@ -315,52 +395,27 @@ export function isAnyDrawerOpen() {
   });
 }
 
-export function openDraftsDrawer(onLoadDraft) {
+export function openDraftsDrawer(onLoadDraft, onRequestAuth = null) {
   const backdrop = document.getElementById("drafts-drawer-backdrop");
   const body = document.getElementById("drafts-drawer-body");
   if (!backdrop || !body) return;
 
   lastFocusedBeforeDrawer = document.activeElement;
-  renderDraftsBody(body, onLoadDraft);
+  renderDraftsBody(body, onLoadDraft, onRequestAuth);
   backdrop.classList.remove("hidden");
   const closeBtn = document.getElementById("drafts-drawer-close");
   if (closeBtn) closeBtn.focus();
+
+  if (state.user) {
+    refreshCloudDrafts().then(() => {
+      if (!backdrop.classList.contains("hidden")) {
+        renderDraftsBody(body, onLoadDraft, onRequestAuth);
+      }
+    });
+  }
 }
 
-function renderDraftsBody(body, onLoadDraft) {
-  body.textContent = "";
-  const drafts = loadGuestDrafts();
-
-  if (state.analysis) {
-    body.appendChild(
-      el("button", {
-        type: "button",
-        className: "btn-primary drawer-full-btn",
-        onClick: () => {
-          saveGuestDraft();
-          renderDraftsBody(body, onLoadDraft);
-        },
-      }, [icon("bookmark", 15), "Save current draft"])
-    );
-  }
-
-  body.appendChild(
-    el("p", {
-      className: "muted-note drawer-note",
-      text: "Guest drafts are stored only in this browser (localStorage). Nothing is sent to the server.",
-    })
-  );
-
-  if (drafts.length === 0) {
-    body.appendChild(
-      el("div", {
-        className: "empty-state",
-        text: "No saved drafts yet. Analyze a message and click Save draft.",
-      })
-    );
-    return;
-  }
-
+function buildDraftList(drafts, onLoadDraft, onDelete) {
   const list = el("ul", { className: "drafts-list" });
   for (const d of drafts) {
     const dt = new Date(d.savedAt);
@@ -388,16 +443,108 @@ function renderDraftsBody(body, onLoadDraft) {
           type: "button",
           className: "btn-ghost draft-del-btn",
           "aria-label": `Delete draft ${d.title}`,
-          onClick: () => {
-            deleteGuestDraft(d.id);
-            renderDraftsBody(body, onLoadDraft);
-          },
+          onClick: () => onDelete(d.id),
         }, [icon("trash", 14)]),
       ])
     );
   }
+  return list;
+}
 
-  body.appendChild(list);
+function renderDraftsBody(body, onLoadDraft, onRequestAuth) {
+  body.textContent = "";
+  const localDrafts = loadGuestDrafts();
+
+  if (state.analysis) {
+    body.appendChild(
+      el("button", {
+        type: "button",
+        className: "btn-primary drawer-full-btn",
+        onClick: async () => {
+          await saveDraft();
+          renderDraftsBody(body, onLoadDraft, onRequestAuth);
+        },
+      }, [icon("bookmark", 15), state.user ? "Save draft to account" : "Save current draft"])
+    );
+  }
+
+  if (state.user) {
+    body.appendChild(
+      el("p", {
+        className: "muted-note drawer-note",
+        text: `Signed in as ${state.user.email}. Drafts below are saved securely to your account.`,
+      })
+    );
+
+    const cloudSection = el("section", { className: "dict-section" }, [
+      el("h3", { className: "dict-heading" }, [
+        el("span", { text: "Account drafts" }),
+        el("span", { className: "tabular", text: String(state.cloudDrafts.length) }),
+      ]),
+    ]);
+    if (state.cloudDrafts.length === 0) {
+      cloudSection.appendChild(
+        el("div", { className: "empty-state", text: "No account drafts saved yet." })
+      );
+    } else {
+      cloudSection.appendChild(
+        buildDraftList(state.cloudDrafts, onLoadDraft, async (id) => {
+          await deleteCloudDraft(id);
+          renderDraftsBody(body, onLoadDraft, onRequestAuth);
+        })
+      );
+    }
+    body.appendChild(cloudSection);
+
+    if (localDrafts.length > 0) {
+      const localSection = el("section", { className: "dict-section" }, [
+        el("h3", { className: "dict-heading" }, [
+          el("span", { text: "This browser (localStorage)" }),
+          el("span", { className: "tabular", text: String(localDrafts.length) }),
+        ]),
+        buildDraftList(localDrafts, onLoadDraft, (id) => {
+          deleteGuestDraft(id);
+          renderDraftsBody(body, onLoadDraft, onRequestAuth);
+        }),
+      ]);
+      body.appendChild(localSection);
+    }
+    return;
+  }
+
+  body.appendChild(
+    el("p", { className: "muted-note drawer-note" }, [
+      "Guest drafts live only in this browser (localStorage). ",
+      onRequestAuth
+        ? el("button", {
+            type: "button",
+            className: "inline-link-btn",
+            onClick: () => {
+              closeDrawers();
+              onRequestAuth();
+            },
+          }, ["Sign in"])
+        : null,
+      onRequestAuth ? " to save drafts to your account." : "Nothing is sent to the server.",
+    ])
+  );
+
+  if (localDrafts.length === 0) {
+    body.appendChild(
+      el("div", {
+        className: "empty-state",
+        text: "No saved drafts yet. Analyze a message and click Save draft.",
+      })
+    );
+    return;
+  }
+
+  body.appendChild(
+    buildDraftList(localDrafts, onLoadDraft, (id) => {
+      deleteGuestDraft(id);
+      renderDraftsBody(body, onLoadDraft, onRequestAuth);
+    })
+  );
 }
 
 export function openDictionaryDrawer(onReanalyze) {
